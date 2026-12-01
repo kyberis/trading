@@ -27,6 +27,8 @@ real bucket a bucket (8h) y, al llegar al presente, sigue en **vivo** con datos 
 
 > Estado: **solo paper trading**. No se envían órdenes reales.
 
+**📖 Configuración, verificación y operación paso a paso: [docs/INDEX.md](docs/INDEX.md)**
+
 ## Arranque rápido
 
 ```bash
@@ -35,6 +37,7 @@ pip install -e ".[dev]"
 cp .env.example .env
 
 arb collect                 # baja ~2 años de funding + precios (unos 3-4 min)
+arb doctor                  # verifica config, motor, web, datos y exchanges
 arb web                     # http://127.0.0.1:8000
 ```
 
@@ -93,6 +96,7 @@ arb backtest [--strategy carry|trend|combined] [--model ml|naive] [--start 2025-
 arb web [--strategy …] [--speed 20] [--model ml] [--start …] [--synthetic] [--port 8000]
 arb paper [--strategy …] [--capital 100] [--from-now] [--minutes 60] [--out data/run.jsonl]
                                           # sin web: aprende de la historia, opera en vivo, loguea
+arb doctor [--offline]                    # chequeo de punta a punta (ver docs/INDEX.md §3)
 pytest
 ```
 
@@ -112,6 +116,7 @@ ya actualiza los datos solo.
 | `portfolio.py` | Carry + tendencia sobre un mismo capital: selección, rotación, riesgo, P&L. |
 | `sim.py` | Replay + vivo, en un hilo con controles; snapshot JSON para la web. |
 | `web/` | FastAPI + dashboard (Chart.js incluido localmente). |
+| `doctor.py` | `arb doctor`: verificación de punta a punta. |
 | `backtest.py` / `risk.py` / `alerts.py` | Backtest de una moneda, chequeos de riesgo, Telegram. |
 
 ## Riesgos que el código no elimina

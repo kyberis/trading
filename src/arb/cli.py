@@ -108,6 +108,8 @@ def paper(
     capital: float = typer.Option(None, help="Starting capital in USD (default ARB_CAPITAL_USD)"),
     from_now: bool = typer.Option(False, "--from-now",
                                   help="Learn from history but only trade from now on"),
+    start: str = typer.Option(None, help="Only trade from this UTC time (e.g. to resume a "
+                                         "session); overrides --from-now"),
     minutes: float = typer.Option(None, help="Stop after this many minutes (default: forever)"),
     poll: float = typer.Option(None, help="Minutes between live data polls"),
     out: str = typer.Option(None, help="Append a JSON line with the state every minute"),
@@ -130,6 +132,8 @@ def paper(
            if v is not None}
     s = s.model_copy(update=upd)
     started = pd.Timestamp.now("UTC").tz_localize(None)
+    if start:
+        started, from_now = pd.Timestamp(start).tz_localize(None), True
     r = SimRunner(s, source="exchange", model=model, speed=0, strategy=strategy,
                   start=started.isoformat() if from_now else None)
     r.start()
@@ -164,6 +168,15 @@ def paper(
                     fh.write(json.dumps(_clean(line)) + "\n")
         time.sleep(60 if done else 2)
     r.stop()
+
+
+@app.command()
+def doctor(offline: bool = typer.Option(False, help="Skip the checks that need internet")) -> None:
+    """Check that everything works: config, engine, web, local data and live exchanges."""
+    from arb.doctor import run
+
+    rep = run(get_settings(), offline=offline, echo=typer.echo)
+    raise typer.Exit(1 if rep.failed else 0)
 
 
 def _datasets(s, synthetic: bool):
