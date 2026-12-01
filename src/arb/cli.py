@@ -38,6 +38,8 @@ def backtest(
     synthetic: bool = typer.Option(False, help="Use synthetic data (no exchange needed)"),
     start: str = typer.Option(None, help="Only trade from this date (YYYY-MM-DD)"),
     trades: bool = typer.Option(False, "--trades", help="Print every trade"),
+    strategy: str = typer.Option(None, help="'carry', 'trend' or 'combined' "
+                                            "(default ARB_STRATEGY)"),
 ) -> None:
     """Simulate the multi-coin portfolio over the whole history (out-of-sample predictions)."""
     import pandas as pd
@@ -47,13 +49,15 @@ def backtest(
     s = get_settings()
     data = _datasets(s, synthetic)
     sim = Simulation(s, data, model=model or s.model,
-                     start=pd.Timestamp(start) if start else None)
+                     start=pd.Timestamp(start) if start else None, strategy=strategy)
     sim.run_all()
     st = sim.stats()
     by_coin = st.pop("by_coin")
-    typer.echo(f"\n{', '.join(data)} — {sim.model} — {sim.timeline[0]:%Y-%m-%d} → "
+    typer.echo(f"\n{', '.join(data)} — {sim.strategy} / {sim.model} — "
+               f"{sim.timeline[0]:%Y-%m-%d} → "
                f"{sim.timeline[-1]:%Y-%m-%d}")
-    pct = {"total_return", "apr_on_capital", "max_drawdown", "time_in_market", "win_rate"}
+    pct = {"total_return", "apr_on_capital", "max_drawdown", "time_in_market", "win_rate",
+           "buy_hold_return"}
     for k, v in st.items():
         if v is None:
             typer.echo(f"{k:>16}: —")
@@ -63,14 +67,15 @@ def backtest(
             typer.echo(f"{k:>16}: {v:10,.2f}")
     typer.echo("\nper coin:")
     for c, b in by_coin.items():
-        typer.echo(f"  {c:>5}: {b['trades']:3d} trades, P&L {b['pnl']:9,.2f} USD, "
+        typer.echo(f"  {c:>5}: {b['trades']:3d} trades, P&L {b['pnl']:9,.2f} USD "
+                   f"(carry {b['carry_pnl']:,.2f}, trend {b['trend_pnl']:,.2f}), "
                    f"held {b['time_held']:.0%} of the time")
     if trades:
         typer.echo("")
         for t in sim.trades:
             pnl = f"  P&L {t['pnl']:8,.2f}" if t["pnl"] is not None else ""
-            typer.echo(f"{t['ts'][:16]} {t['action']:>5} {t['coin']:>4} "
-                       f"{t['notional']:8,.0f} USD{pnl}  {t['reason']}")
+            typer.echo(f"{t['ts'][:16]} {t.get('strategy', 'carry'):>5} {t['action']:>6} "
+                       f"{t['coin']:>4} {t['notional']:8,.0f} USD{pnl}  {t['reason']}")
 
 
 @app.command()
@@ -80,6 +85,8 @@ def web(
     speed: float = typer.Option(20.0, help="Replay speed in 8h buckets per second (0 = max)"),
     start: str = typer.Option(None, help="Only trade from this date (YYYY-MM-DD)"),
     host: str = typer.Option(None), port: int = typer.Option(None),
+    strategy: str = typer.Option(None, help="'carry', 'trend' or 'combined' "
+                                            "(default ARB_STRATEGY)"),
 ) -> None:
     """Web dashboard: replay the history, then keep paper trading live."""
     import uvicorn
@@ -89,36 +96,74 @@ def web(
     s = get_settings()
     _datasets(s, synthetic)  # fail early with a clear message when there is no data
     app_ = create_app(s, source="synthetic" if synthetic else "exchange", model=model,
-                      start=start, speed=speed)
+                      start=start, speed=speed, strategy=strategy)
     h, p = host or s.web_host, port or s.web_port
     typer.echo(f"Dashboard: http://{h}:{p}")
     uvicorn.run(app_, host=h, port=p, log_level="warning")
 
 
 @app.command()
-def paper(model: str = typer.Option(None, help="'ml' or 'naive'")) -> None:
-    """Headless: catch up on history, then paper trade live and log every decision."""
+def paper(
+    model: str = typer.Option(None, help="'ml' or 'naive'"),
+    capital: float = typer.Option(None, help="Starting capital in USD (default ARB_CAPITAL_USD)"),
+    from_now: bool = typer.Option(False, "--from-now",
+                                  help="Learn from history but only trade from now on"),
+    minutes: float = typer.Option(None, help="Stop after this many minutes (default: forever)"),
+    poll: float = typer.Option(None, help="Minutes between live data polls"),
+    out: str = typer.Option(None, help="Append a JSON line with the state every minute"),
+    strategy: str = typer.Option(None, help="'carry', 'trend' or 'combined' "
+                                            "(default ARB_STRATEGY)"),
+) -> None:
+    """Headless paper trading on live data; logs every trade and the marked-to-market P&L."""
+    import json
+    from pathlib import Path
+
+    import pandas as pd
+
     from arb.sim import SimRunner
+    from arb.web.app import _clean
 
     s = get_settings()
     if not s.paper:
         raise typer.BadParameter("Live trading is not implemented. Keep ARB_PAPER=true.")
-    r = SimRunner(s, source="exchange", model=model, speed=0)
+    upd = {k: v for k, v in {"capital_usd": capital, "live_poll_minutes": poll}.items()
+           if v is not None}
+    s = s.model_copy(update=upd)
+    started = pd.Timestamp.now("UTC").tz_localize(None)
+    r = SimRunner(s, source="exchange", model=model, speed=0, strategy=strategy,
+                  start=started.isoformat() if from_now else None)
     r.start()
-    seen = 0
-    while True:
+    since = f", trading from {started:%Y-%m-%d %H:%M} UTC" if from_now else ""
+    typer.echo(f"paper trading {s.coins} with {s.capital_usd:,.2f} USD, "
+               f"strategy {r.sim.strategy}, model {r.sim.model}{since}")
+    seen, deadline = 0, time.time() + minutes * 60 if minutes else None
+    while deadline is None or time.time() < deadline:
         with r.lock:
             new, seen = r.sim.trades[seen:], len(r.sim.trades)
             done = r.sim.done
         for t in new:
-            typer.echo(f"{t['ts'][:16]} {t['action'].upper():>5} {t['coin']} "
-                       f"{t['notional']:,.0f} USD — {t['reason']}")
+            typer.echo(f"{t['ts'][:16]} {t.get('strategy', 'carry')} {t['action'].upper()} "
+                       f"{t['coin']} "
+                       f"{t['notional']:,.2f} USD — {t['reason']}")
         if done:
             snap = r.snapshot(since=10**9)
-            st = snap["stats"]
-            logging.info("equity %.2f | return %.2f%% | open %s", st["equity"],
-                         st["total_return"] * 100, [p["coin"] for p in snap["positions"]])
+            pos = {p["coin"]: round(p.get("live_pnl", p["pnl"]), 4) for p in snap["positions"]}
+            last = snap["decisions"][-1] if snap["decisions"] else {}
+            logging.info("equity %.4f | marked %.4f | if closed now %.4f | positions %s",
+                         snap["stats"]["equity"], snap["live_equity"],
+                         snap["liquidation_equity"], pos or "none")
+            if out:
+                out_path = Path(out)
+                line = {"at": pd.Timestamp.now("UTC").isoformat(), "status": snap["status"],
+                        "equity": snap["stats"]["equity"], "live_equity": snap["live_equity"],
+                        "liquidation_equity": snap["liquidation_equity"],
+                        "positions": snap["positions"], "trades": snap["trades"],
+                        "last_decision": last, "live": snap["live"]}
+                out_path.parent.mkdir(parents=True, exist_ok=True)
+                with out_path.open("a") as fh:
+                    fh.write(json.dumps(_clean(line)) + "\n")
         time.sleep(60 if done else 2)
+    r.stop()
 
 
 def _datasets(s, synthetic: bool):

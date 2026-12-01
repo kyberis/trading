@@ -50,6 +50,20 @@ class Settings(BaseSettings):
     max_positions: int = 2
     switch_margin_apr: float = 0.15
 
+    # --- Strategy selection -----------------------------------------------------
+    # 'carry'    : funding carry only (spot long + perp short, price-neutral)
+    # 'trend'    : trend following only (spot long while price > moving average)
+    # 'combined' : trend has priority on capital; whatever it doesn't use runs the carry
+    strategy: str = "carry"
+    trend_sma_days: int = 50
+    trend_vol_days: int = 30
+    # Each coin is sized to this annualized volatility (capped at an equal 1/N share).
+    trend_target_vol: float = 0.40
+    # Resize a trend position only when it drifts this much (relative) from its target.
+    trend_rebalance_band: float = 0.25
+    # Trend takes directional risk: drawdowns of ~30% happened in the 2y backtest.
+    trend_max_drawdown: float = 0.45
+
     # --- Model ------------------------------------------------------------------
     model: str = "ml"  # 'ml' (LightGBM walk-forward) or 'naive'
     min_train: int = 500
@@ -59,6 +73,8 @@ class Settings(BaseSettings):
     capital_usd: float = 10_000.0
     max_notional_per_symbol: float = 0.4  # fraction of equity per coin
     perp_leverage: float = 2.0
+    # Smallest hedged notional worth opening (Hyperliquid's minimum order is 10 USD).
+    min_notional_usd: float = 10.0
     # Alert/reduce when price moved this fraction of the distance to liquidation.
     liq_buffer: float = 0.5
     max_drawdown: float = 0.05

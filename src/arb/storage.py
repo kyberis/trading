@@ -69,6 +69,15 @@ class Store:
                 ).fetchall()[0]
         return pd.Timestamp(row[0]) if row and row[0] is not None else None
 
+    def funding_since(self, exchange: str, symbol: str, after: pd.Timestamp) -> float:
+        """Sum of raw funding payments strictly after `after` (accrued, not yet bucketed)."""
+        with self.lock:
+            row = self.con.execute(
+                "SELECT coalesce(sum(rate), 0) FROM funding WHERE exchange=? AND symbol=? "
+                "AND ts > ?", [exchange, symbol, after],
+            ).fetchall()[0]
+        return float(row[0])
+
     def load_dataset(self, exchange: str, symbol: str, bucket_hours: int = 8) -> pd.DataFrame:
         """One row per funding bucket: ts, funding (bucket sum), spot, perp closes at ts."""
         with self.lock:

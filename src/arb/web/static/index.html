@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Funding Arb Monitor</title>
+<title>Crypto Strategy Monitor</title>
 <script src="/static/vendor/chart.umd.js"></script>
 <style>
 :root {
@@ -58,6 +58,8 @@ main { max-width: 1400px; margin: 0 auto; padding: 16px; display: grid; gap: 16p
 .act { font-size: 11px; font-weight: 700; padding: 1px 6px; border-radius: 4px; background: var(--chip); }
 .act.open { background: var(--pos); color: #fff; } .act.close, .act.rotate_out { background: var(--neg); color: #fff; }
 .table-wrap { overflow-x: auto; }
+.table-wrap.scroll { max-height: 560px; overflow-y: auto; }
+.table-wrap.scroll th { position: sticky; top: 0; background: var(--panel); }
 table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 th, td { text-align: right; padding: 5px 8px; border-bottom: 1px solid var(--border); white-space: nowrap; }
 th { color: var(--muted); font-weight: 600; font-size: 12px; }
@@ -72,7 +74,7 @@ td.reason { text-align: left; color: var(--muted); white-space: normal; min-widt
 <body>
 <header>
   <div class="bar">
-    <h1>Funding Arb · carry delta-neutral</h1>
+    <h1>Crypto Strategies · paper trading</h1>
     <span id="mode" class="badge">…</span>
     <span id="clock" class="small"></span>
     <div class="controls">
@@ -85,6 +87,9 @@ td.reason { text-align: left; color: var(--muted); white-space: normal; min-widt
           <option value="0">máx</option>
         </select></label>
       <button id="skip" title="Simular todo el histórico de golpe y pasar a vivo">⏭ Hasta hoy</button>
+      <label class="small">Estrategia
+        <select id="strategy"><option value="carry">Funding carry</option><option value="trend">Tendencia</option>
+          <option value="combined">Combinada</option></select></label>
       <label class="small">Modelo
         <select id="model"><option value="ml">ML (LightGBM)</option><option value="naive">Naive</option></select></label>
       <label class="small">Operar desde <input id="start" type="date"></label>
@@ -99,7 +104,7 @@ td.reason { text-align: left; color: var(--muted); white-space: normal; min-widt
 
   <section class="grid2">
     <div class="panel">
-      <h2>Equity (USD) · ▲ apertura ▼ cierre</h2>
+      <h2>Equity (USD) vs comprar y mantener · ▲ compra/apertura ▼ venta/cierre</h2>
       <div class="chart"><canvas id="eqChart"></canvas></div>
     </div>
     <div class="panel">
@@ -109,15 +114,22 @@ td.reason { text-align: left; color: var(--muted); white-space: normal; min-widt
     </div>
   </section>
 
-  <section class="panel">
-    <h2>APR de funding predicho por el modelo vs umbrales de entrada/salida</h2>
+  <section class="panel" id="trendPanel">
+    <h2>Tendencia: distancia del precio a su media móvil (sobre 0% = comprado)</h2>
+    <div class="chart"><canvas id="trendChart"></canvas></div>
+  </section>
+
+  <section class="panel" id="aprPanel">
+    <h2>Carry: APR de funding predicho por el modelo vs umbrales de entrada/salida</h2>
     <div class="chart"><canvas id="aprChart"></canvas></div>
   </section>
 
   <section class="grid2">
     <div class="panel">
-      <h2>Posiciones abiertas (spot long + perp short)</h2>
-      <div class="table-wrap"><table id="positions"></table></div>
+      <h2 id="trendPosTitle">Posiciones de tendencia (spot long, sin cobertura)</h2>
+      <div class="table-wrap" id="trendPosWrap"><table id="trendPositions"></table></div>
+      <h2 id="carryPosTitle" style="margin-top:14px">Posiciones de carry (spot long + perp short)</h2>
+      <div class="table-wrap" id="carryPosWrap"><table id="positions"></table></div>
       <div id="free" class="small" style="margin-top:6px"></div>
     </div>
     <div class="panel">
@@ -134,7 +146,7 @@ td.reason { text-align: left; color: var(--muted); white-space: normal; min-widt
 
   <section class="panel">
     <h2>Transacciones</h2>
-    <div class="table-wrap"><table id="trades"></table></div>
+    <div class="table-wrap scroll"><table id="trades"></table></div>
   </section>
 
   <p class="small">Simulación de paper trading: no se envía ninguna orden real. Costos incluidos: fees taker de
@@ -155,14 +167,16 @@ const fdate = (s, time = true) => {
   return d.toLocaleString("es-ES", time ? { dateStyle: "short", timeStyle: "short", timeZone: "UTC" }
                                         : { dateStyle: "medium", timeZone: "UTC" });
 };
-const ACTION = { out: "FUERA", open: "ABRIR", close: "CERRAR", hold: "MANTENER", wait: "ESPERAR", rotate_out: "ROTAR" };
+const STRAT = { carry: "Carry", trend: "Tendencia" };
+const TREND_ACTION = { open: "COMPRAR", close: "VENDER", resize: "AJUSTAR" };
+const ACTION = { off: "—", out: "FUERA", open: "ABRIR", close: "CERRAR", hold: "MANTENER", wait: "ESPERAR", rotate_out: "ROTAR" };
 
 let equity = [], apr = [], lastCursor = -1, state = null, coins = [];
-let eqChart, aprChart;
+let eqChart, aprChart, trendChart;
 
 function initCharts(s) {
   coins = s.settings.coins;
-  eqChart?.destroy(); aprChart?.destroy();
+  eqChart?.destroy(); aprChart?.destroy(); trendChart?.destroy();
   const opts = (yfmt) => {
     const grid = { color: css("--border") }, tick = { color: css("--muted"), maxTicksLimit: 8 };
     return {
@@ -178,6 +192,11 @@ function initCharts(s) {
     { label: "Equity", data: [], borderColor: css("--c-eq"), borderWidth: 1.5, pointRadius: 0 },
     { label: "Apertura", data: [], type: "scatter", pointStyle: "triangle", pointRadius: 6, backgroundColor: css("--pos") },
     { label: "Cierre", data: [], type: "scatter", pointStyle: "triangle", rotation: 180, pointRadius: 6, backgroundColor: css("--neg") },
+    { label: "Comprar y mantener (1/3 c/u)", data: [], borderColor: css("--muted"), borderDash: [4, 4], borderWidth: 1, pointRadius: 0 },
+  ] } });
+  trendChart = new Chart($("trendChart"), { type: "line", options: opts((v) => (v * 100).toFixed(0) + "%"), data: { datasets: [
+    ...coins.map((c, i) => ({ label: c, data: [], borderColor: coinColor(c, i), borderWidth: 1.3, pointRadius: 0 })),
+    { label: "Media móvil", data: [], borderColor: css("--muted"), borderDash: [6, 4], borderWidth: 1, pointRadius: 0 },
   ] } });
   aprChart = new Chart($("aprChart"), { type: "line", options: opts((v) => (v * 100).toFixed(0) + "%"), data: { datasets: [
     ...coins.map((c, i) => ({ label: c, data: [], borderColor: coinColor(c, i), borderWidth: 1.3, pointRadius: 0, spanGaps: false })),
@@ -190,13 +209,22 @@ const t = (s) => Date.parse(s + "Z");
 
 function updateCharts(s) {
   const x0 = s.status.first_ts ? t(s.status.first_ts) : undefined, x1 = s.status.last_ts ? t(s.status.last_ts) : undefined;
-  for (const ch of [eqChart, aprChart]) { ch.options.scales.x.min = x0; ch.options.scales.x.max = x1; }
+  for (const ch of [eqChart, aprChart, trendChart]) { ch.options.scales.x.min = x0; ch.options.scales.x.max = x1; }
   eqChart.data.datasets[0].data = equity.map((r) => ({ x: t(r.ts), y: r.equity }));
   const eqAt = new Map(equity.map((r) => [r.ts, r.equity]));
   const marks = (a) => s.trades.filter((x) => x.action === a && eqAt.has(x.ts)).map((x) => ({ x: t(x.ts), y: eqAt.get(x.ts) }));
   eqChart.data.datasets[1].data = marks("open");
   eqChart.data.datasets[2].data = marks("close");
+  const startIdx = Math.max(0, apr.findIndex((r) => !s.status.start || r.ts >= s.status.start));
+  const p0 = apr[startIdx]?.price;
+  eqChart.data.datasets[3].data = p0 ? apr.slice(startIdx).map((r) => ({ x: t(r.ts),
+    y: s.settings.capital * coins.reduce((a, c) => a + r.price[c] / p0[c], 0) / coins.length })) : [];
   eqChart.update("none");
+  coins.forEach((c, i) => {
+    trendChart.data.datasets[i].data = apr.map((r) => ({ x: t(r.ts), y: r.sma && r.sma[c] ? r.price[c] / r.sma[c] - 1 : null }));
+  });
+  if (apr.length) trendChart.data.datasets[coins.length].data = [{ x: t(apr[0].ts), y: 0 }, { x: t(apr[apr.length - 1].ts), y: 0 }];
+  trendChart.update("none");
   coins.forEach((c, i) => {
     aprChart.data.datasets[i].data = apr.map((r) => ({ x: t(r.ts), y: r.pred[c] ?? null }));
   });
@@ -213,13 +241,16 @@ function kpis(s) {
     ["Equity", usd(st.equity) + " $", sign((st.equity ?? 0) - s.settings.capital)],
     ["Retorno total", pct(st.total_return), sign(st.total_return)],
     ["APR sobre capital", pct(st.apr_on_capital), sign(st.apr_on_capital)],
-    ["Funding cobrado", usd(st.funding_pnl) + " $", sign(st.funding_pnl)],
-    ["P&L basis", usd(st.basis_pnl) + " $", sign(st.basis_pnl)],
+    ...(s.status.strategy !== "carry" ? [["P&L tendencia (precio)", usd(st.trend_pnl) + " $", sign(st.trend_pnl)]] : []),
+    ...(s.status.strategy !== "trend" ? [["Funding cobrado", usd(st.funding_pnl) + " $", sign(st.funding_pnl)],
+      ["P&L basis", usd(st.basis_pnl) + " $", sign(st.basis_pnl)]] : []),
     ["Costos (fees+slip)", "−" + usd(st.costs) + " $", "neg"],
     ["Max drawdown", pct(st.max_drawdown), "neg"],
     ["Sharpe", st.sharpe == null ? "—" : st.sharpe.toFixed(2), ""],
     ["Trades cerrados", (st.trades_closed ?? 0) + (st.win_rate != null ? ` · ${pct(st.win_rate, 0)} ganados` : ""), ""],
     ["Tiempo en mercado", pct(st.time_in_market, 0), ""],
+    ["Comprar y mantener", pct(st.buy_hold_return), sign(st.buy_hold_return)],
+    ...(s.live_equity != null && s.status.done ? [["Equity a precios de ahora", usd(s.live_equity) + " $", sign(s.live_equity - s.settings.capital)]] : []),
   ];
   $("kpis").innerHTML = items.map(([l, v, c]) => `<div class="kpi"><div class="l">${l}</div><div class="v ${c}">${v}</div></div>`).join("");
 }
@@ -230,28 +261,46 @@ function thinking(s) {
   $("thinking").innerHTML = coins.map((c, i) => {
     const d = last.decisions[c] || {};
     const act = d.action === "hold" && !d.held ? "out" : d.action;
-    return `<div class="coin" style="border-left-color:${coinColor(c, i)}">
-      <div class="name">${c} <span class="act ${act}">${ACTION[act] || act}</span></div>
+    const tr = d.trend;
+    const trendHtml = tr ? `<div class="name" style="margin-top:6px">Tendencia <span class="act ${tr.state === "long" ? "open" : tr.held ? "close" : ""}">${
+        tr.state === "long" ? "COMPRADO" : tr.state === "flat" ? "FUERA" : "ESPERAR"}</span></div>
+      <div class="why">${tr.reason}</div>` : "";
+    const carryHtml = d.action === "off" ? "" : `<div class="name" style="margin-top:6px">Carry <span class="act ${act}">${ACTION[act] || act}</span></div>
       <div class="apr ${sign(d.apr)}">${d.apr == null ? "—" : pct(d.apr, 1)}</div>
-      <div class="why">${d.held ? "En cartera · " : ""}${d.reason || ""}</div></div>`;
-  }).join("") + `<div class="small" style="grid-column:1/-1">Decisión del ${fdate(last.ts)} UTC · APR anualizado predicho para la próxima semana</div>`;
+      <div class="why">${d.held ? "En cartera · " : ""}${d.reason || ""}</div>`;
+    return `<div class="coin" style="border-left-color:${coinColor(c, i)}">
+      <div class="name">${c}</div>${trendHtml}${carryHtml}</div>`;
+  }).join("") + `<div class="small" style="grid-column:1/-1">Decisión del ${fdate(last.ts)} UTC${s.status.strategy !== "trend" ? " · carry: APR anualizado predicho para la próxima semana" : ""}</div>`;
   $("warnings").innerHTML = s.warnings.slice(-4).reverse().map((w) => `<div class="warn">⚠ ${fdate(w.ts)} — ${w.text}</div>`).join("");
 }
 
 function positions(s) {
+  const strat = s.status.strategy;
+  for (const [id, on] of [["trendPosTitle", strat !== "carry"], ["trendPosWrap", strat !== "carry"],
+                          ["carryPosTitle", strat !== "trend"], ["carryPosWrap", strat !== "trend"]]) $(id).style.display = on ? "" : "none";
+  const tps = s.positions.filter((p) => p.strategy === "trend");
+  $("trendPositions").innerHTML = !tps.length ? `<tr><td class="empty">Sin posiciones de tendencia: en USDT.</td></tr>` :
+    `<tr><th>Moneda</th><th>Valor</th><th>Cantidad</th><th>Entrada</th><th>Actual</th><th class="l">Desde</th><th>P&L precio</th><th>Costos</th><th>P&L</th><th>vs media</th></tr>` +
+    tps.map((p) => `<tr><td><b>${p.coin}</b></td><td>${usd(p.value)}</td><td>${p.qty.toPrecision(4)}</td><td>${usd(p.entry_px)}</td><td>${usd(p.last_px)}</td>
+      <td class="l">${fdate(p.opened_at)}</td><td class="${sign(p.price_pnl)}">${usd(p.price_pnl)}</td><td class="neg">−${usd(p.costs)}</td>
+      <td class="${sign(p.pnl)}"><b>${usd(p.pnl)}</b>${p.live_pnl != null ? `<div class="small">vivo ${usd(p.live_pnl)}</div>` : ""}</td>
+      <td>${pct(p.last_dist, 1)}</td></tr>`).join("");
+  s = { ...s, positions: s.positions.filter((p) => p.strategy !== "trend") };
   if (!s.positions.length) {
-    $("positions").innerHTML = `<tr><td class="empty">Sin posiciones: el modelo está en stablecoins.</td></tr>`;
+    $("positions").innerHTML = `<tr><td class="empty">Sin posiciones de carry.</td></tr>`;
   } else {
     $("positions").innerHTML = `<tr><th>Moneda</th><th>Nocional</th><th class="l">Desde</th><th>Buckets</th><th>Funding</th><th>Basis</th><th>Costos</th><th>P&L</th><th>APR pred.</th><th>Uso liq.</th></tr>` +
       s.positions.map((p) => `<tr><td><b>${p.coin}</b></td><td>${usd(p.notional, 0)}</td><td class="l">${fdate(p.opened_at)}</td><td>${p.periods}</td>
         <td class="pos">${usd(p.funding_pnl)}</td><td class="${sign(p.basis_pnl)}">${usd(p.basis_pnl)}</td><td class="neg">−${usd(p.costs)}</td>
-        <td class="${sign(p.pnl)}"><b>${usd(p.pnl)}</b>${p.live_unrealized != null ? `<div class="small">vivo ${usd(p.live_unrealized)}</div>` : ""}</td>
+        <td class="${sign(p.pnl)}"><b>${usd(p.pnl)}</b>${p.live_pnl != null ? `<div class="small">vivo ${usd(p.live_pnl)}</div>` : ""}</td>
         <td>${pct(p.last_apr, 1)}</td><td class="${p.liq_usage > 0.5 ? "neg" : ""}">${pct(p.liq_usage, 0)}</td></tr>`).join("");
   }
-  $("free").textContent = `Capital libre: ${usd(s.free_capital)} $ · máx ${s.settings.max_positions} posiciones · perp ${s.settings.leverage}x · spot ${s.settings.spot_exchange}, perp ${s.settings.perp_exchange}`;
+  $("free").textContent = `Capital libre (USDT): ${usd(s.free_capital)} $ · carry: máx ${s.settings.max_positions} posiciones, perp ${s.settings.leverage}x · tendencia: media ${s.settings.trend_sma_days}d, vol objetivo ${pct(s.settings.trend_target_vol, 0)} · corte por drawdown ${pct(s.settings.max_drawdown, 0)} · spot ${s.settings.spot_exchange}, perp ${s.settings.perp_exchange}`;
   const bc = (s.stats || {}).by_coin || {};
-  $("bycoin").innerHTML = `<tr><th>Moneda</th><th>Trades</th><th>P&L</th><th>Tiempo en cartera</th></tr>` +
-    coins.map((c) => { const b = bc[c] || {}; return `<tr><td><b>${c}</b></td><td>${b.trades ?? 0}</td><td class="${sign(b.pnl)}">${usd(b.pnl)}</td><td>${pct(b.time_held, 0)}</td></tr>`; }).join("");
+  $("bycoin").innerHTML = `<tr><th>Moneda</th><th>Trades</th><th>Tendencia</th><th>Carry</th><th>P&L total</th><th>Tiempo en cartera</th></tr>` +
+    coins.map((c) => { const b = bc[c] || {}; return `<tr><td><b>${c}</b></td><td>${b.trades ?? 0}</td>
+      <td class="${sign(b.trend_pnl)}">${usd(b.trend_pnl)}</td><td class="${sign(b.carry_pnl)}">${usd(b.carry_pnl)}</td>
+      <td class="${sign(b.pnl)}"><b>${usd(b.pnl)}</b></td><td>${pct(b.time_held, 0)}</td></tr>`; }).join("");
 }
 
 function live(s) {
@@ -270,14 +319,18 @@ function live(s) {
 
 function trades(s) {
   const tr = s.trades.slice().reverse();
-  $("trades").innerHTML = tr.length ? `<tr><th class="l">Fecha (UTC)</th><th class="l">Moneda</th><th class="l">Acción</th><th>Nocional</th><th>Spot</th><th>Perp</th><th>Costo</th><th>Duración</th><th>P&L realizado</th><th class="l">Motivo</th></tr>` +
-    tr.map((x) => `<tr><td class="l">${fdate(x.ts)}</td><td class="l"><b>${x.coin}</b></td>
-      <td class="l"><span class="act ${x.action}">${ACTION[x.action]}</span></td><td>${usd(x.notional, 0)}</td>
-      <td>${usd(x.spot_px)}</td><td>${usd(x.perp_px)}</td><td class="neg">−${usd(x.cost)}</td>
+  $("trades").innerHTML = tr.length ? `<tr><th class="l">Fecha (UTC)</th><th class="l">Estrategia</th><th class="l">Moneda</th><th class="l">Acción</th><th>Nocional</th><th>Spot</th><th>Perp</th><th>Costo</th><th>Duración</th><th>P&L realizado</th><th class="l">Motivo</th></tr>` +
+    tr.map((x) => { const tr = x.strategy === "trend";
+      const lbl = tr ? (x.action === "resize" ? (x.side === "buy" ? "AUMENTAR" : "REDUCIR") : TREND_ACTION[x.action]) : ACTION[x.action];
+      const cls = x.action === "resize" ? (x.side === "buy" ? "open" : "close") : x.action;
+      return `<tr><td class="l">${fdate(x.ts)}</td><td class="l">${STRAT[x.strategy || "carry"]}</td><td class="l"><b>${x.coin}</b></td>
+      <td class="l"><span class="act ${cls}">${lbl}</span></td><td>${usd(x.notional, 0)}</td>
+      <td>${usd(x.spot_px)}</td><td>${x.perp_px == null ? "—" : usd(x.perp_px)}</td><td class="neg">−${usd(x.cost)}</td>
       <td>${x.action === "close" ? (x.periods * 8 / 24).toFixed(1) + " d" : ""}</td>
       <td class="${sign(x.pnl)}">${x.pnl == null ? "" : "<b>" + usd(x.pnl) + "</b>" +
-        `<div class="small">funding ${usd(x.funding_pnl)} · basis ${usd(x.basis_pnl)} · costos −${usd(x.total_costs)}</div>`}</td>
-      <td class="reason">${x.reason}</td></tr>`).join("")
+        (tr ? `<div class="small">precio ${usd(x.price_pnl)} · costos −${usd(x.total_costs)}</div>`
+            : `<div class="small">funding ${usd(x.funding_pnl)} · basis ${usd(x.basis_pnl)} · costos −${usd(x.total_costs)}</div>`)}</td>
+      <td class="reason">${x.reason}</td></tr>`; }).join("")
     : `<tr><td class="empty">Todavía no hubo operaciones.</td></tr>`;
 }
 
@@ -285,7 +338,10 @@ function header(s) {
   const st = s.status;
   const label = { live: "● En vivo", replay: "Replay histórico", pausa: "Pausa", fin: "Fin" }[st.mode] || st.mode;
   $("mode").textContent = label; $("mode").className = "badge " + st.mode;
-  $("clock").textContent = `${fdate(st.current_ts)} UTC · ${st.cursor}/${st.total} buckets · modelo ${st.model}` + (st.halted ? " · DETENIDO" : "");
+  $("clock").textContent = `${fdate(st.current_ts)} UTC · ${st.cursor}/${st.total} buckets · ${{ carry: "carry", trend: "tendencia", combined: "combinada" }[st.strategy]}` + (st.strategy !== "trend" ? ` · modelo ${st.model}` : "") + (st.halted ? " · DETENIDO" : "");
+  if (document.activeElement !== $("strategy")) $("strategy").value = st.strategy;
+  $("aprPanel").style.display = st.strategy === "trend" ? "none" : "";
+  $("trendPanel").style.display = st.strategy === "carry" ? "none" : "";
   $("prog").style.width = (st.total ? 100 * st.cursor / st.total : 0) + "%";
   $("play").textContent = st.playing ? "⏸ Pausa" : "▶ Reproducir";
   $("play").className = st.playing ? "" : "primary";
@@ -315,7 +371,8 @@ $("step").onclick = () => ctl({ action: "step" });
 $("skip").onclick = () => ctl({ action: "skip" });
 $("speed").onchange = (e) => ctl({ action: "speed", speed: Number(e.target.value) });
 $("reset").onclick = () => { equity = []; apr = []; lastCursor = -1;
-  ctl({ action: "reset", model: $("model").value, start: $("start").value || "" }); };
+  ctl({ action: "reset", model: $("model").value, strategy: $("strategy").value, start: $("start").value || "" }); };
+$("strategy").onchange = () => $("reset").click();
 poll();
 </script>
 </body>

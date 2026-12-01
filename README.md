@@ -1,10 +1,26 @@
 # funding-arb
 
-Arbitraje de **funding rate** en cripto sobre **varias monedas (BTC, ETH, SOL)**: compra spot +
-short del perpetuo por el mismo nocional. La posición queda neutral al precio y cobra el funding
-que pagan los longs. Un modelo (LightGBM walk-forward, o un baseline naive) predice el funding
-medio de la próxima semana para cada moneda y el motor de portafolio **elige en cuáles entrar,
-cuándo salir y cuándo rotar** de una a otra.
+Estrategias de trading cripto sobre **varias monedas (BTC, ETH, SOL)**, con simulación sobre
+historia real, paper trading en vivo y un dashboard web. Tres estrategias (`ARB_STRATEGY`):
+
+| Estrategia | Qué hace | Riesgo de precio |
+|---|---|---|
+| `carry` | Compra spot + short del perpetuo por el mismo nocional y cobra el **funding**. Un modelo (LightGBM walk-forward, o naive) predice el funding de la próxima semana por moneda y el motor **elige en cuáles entrar, cuándo salir y cuándo rotar**. | casi nulo |
+| `trend` | **Seguimiento de tendencia**: compra spot mientras el precio está sobre su media de 50 días, si no queda en USDT. Tamaño por volatilidad (objetivo 40 % anual por moneda, máx. 1/3 del capital cada una). | alto |
+| `combined` | La tendencia tiene prioridad sobre el capital; lo que no usa corre el carry. Si la tendencia necesita caja, cierra los carry más flojos. | alto |
+
+### Backtest 2 años (dic-2024 → dic-2026, datos reales, 10.000 USD, costos incluidos)
+
+| | carry | trend | combined | comprar y mantener 1/3 c/u |
+|---|---|---|---|---|
+| Retorno total | +1,75 % | +21,1 % | +21,4 % | −53,7 % |
+| Max drawdown | −0,15 % | −25,8 % | −25,8 % | −65 % |
+| Sharpe | 2,95 | 0,56 | 0,57 | −0,39 |
+| Operaciones cerradas | 7 | 92 | 102 | — |
+
+Cautelas: la tendencia ganó sobre todo **saliéndose durante un mercado bajista**, y casi toda la
+ganancia vino de **ETH** (BTC y SOL ≈ 0). Gana pocas veces (≈ 20 % de las operaciones) y mucho en
+las que acierta; en mercados laterales suele perder de a poco. Dos años son una sola muestra.
 
 Incluye un **dashboard web** para ver al modelo operar: primero reproduce 2 años de historia
 real bucket a bucket (8h) y, al llegar al presente, sigue en **vivo** con datos actuales.
@@ -27,7 +43,10 @@ Sin conexión a exchanges: `arb web --synthetic` usa mercados sintéticos.
 ## Dashboard
 
 - **Controles:** reproducir/pausa, avanzar 8h, velocidad, "Hasta hoy" (simula el resto de golpe
-  y pasa a vivo), elegir modelo (ML / naive) y fecha desde la que se permite operar.
+  y pasa a vivo), elegir estrategia, modelo (ML / naive) y fecha desde la que se permite operar.
+- **Tendencia:** distancia de cada moneda a su media móvil; posiciones con P&L de precio.
+- **Equity a precios de ahora:** en vivo, las posiciones se marcan con precios actuales y el
+  funding horario ya cobrado, sin esperar al cierre del bucket de 8h.
 - **KPIs:** equity, retorno, APR sobre capital, funding cobrado, P&L de basis, costos, max
   drawdown, Sharpe, trades y % ganados, tiempo en mercado.
 - **Equity** con marcas de apertura/cierre, **APR predicho por moneda** contra los umbrales de
@@ -47,7 +66,10 @@ Cada 8h, para cada moneda:
 3. `PortfolioEngine`: hasta `MAX_POSITIONS` monedas a la vez, priorizando el mayor APR. Si no hay
    cupo, **rota** desde la peor posición solo si el candidato rinde `SWITCH_MARGIN_APR` más y la
    diferencia paga los costos. El capital considera spot + margen del perp (`1 + 1/leverage`).
-4. Riesgo: kill switch (`touch KILL`), drawdown máximo y distancia a liquidación del short.
+4. Riesgo: kill switch (`touch KILL`), drawdown máximo (5 % en `carry`, 45 % con tendencia)
+   y distancia a liquidación del short.
+5. Con poco capital: `ARB_MIN_NOTIONAL_USD` (10 USD, mínimo de Hyperliquid) es la operación más
+   chica que abre; el tamaño ya reserva el costo de la propia operación.
 
 El modelo se reentrena cada 90 buckets **solo con datos cuyo target ya era conocido**: no hay
 look-ahead (está testeado), y el mismo código corre en el replay y en vivo.
@@ -67,9 +89,10 @@ algunas regiones (p. ej. EE. UU.).
 
 ```bash
 arb collect [--days 730]                  # descarga incremental a data/arb.duckdb
-arb backtest [--model ml|naive] [--start 2025-06-01] [--trades] [--synthetic]
-arb web [--speed 20] [--model ml] [--start …] [--synthetic] [--port 8000]
-arb paper                                 # sin web: pone al día y sigue en vivo, loguea trades
+arb backtest [--strategy carry|trend|combined] [--model ml|naive] [--start 2025-06-01] [--trades]
+arb web [--strategy …] [--speed 20] [--model ml] [--start …] [--synthetic] [--port 8000]
+arb paper [--strategy …] [--capital 100] [--from-now] [--minutes 60] [--out data/run.jsonl]
+                                          # sin web: aprende de la historia, opera en vivo, loguea
 pytest
 ```
 
@@ -85,7 +108,8 @@ ya actualiza los datos solo.
 | `features.py` / `model.py` | Features sin look-ahead, LightGBM y baseline naive, walk-forward. |
 | `predictor.py` | Predictor online (mismo esquema walk-forward, sirve para replay y vivo). |
 | `strategy.py` | Reglas de entrada/salida con histéresis y chequeo de costos. |
-| `portfolio.py` | Selección entre monedas, rotación, capital, riesgo, P&L por posición. |
+| `trend.py` | Señales de tendencia (media móvil + tamaño por volatilidad), sin look-ahead. |
+| `portfolio.py` | Carry + tendencia sobre un mismo capital: selección, rotación, riesgo, P&L. |
 | `sim.py` | Replay + vivo, en un hilo con controles; snapshot JSON para la web. |
 | `web/` | FastAPI + dashboard (Chart.js incluido localmente). |
 | `backtest.py` / `risk.py` / `alerts.py` | Backtest de una moneda, chequeos de riesgo, Telegram. |

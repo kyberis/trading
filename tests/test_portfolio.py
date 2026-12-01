@@ -142,3 +142,98 @@ def test_simulation_start_date_blocks_trading_before(s):
     sim = Simulation(s, data, model="naive", start=start)
     sim.run_all()
     assert all(pd.Timestamp(t["ts"]) >= start for t in sim.trades)
+
+
+def test_small_capital_still_trades(tmp_path):
+    s = Settings(kill_switch_file=tmp_path / "KILL", coins=["BTC", "ETH", "SOL"],
+                 capital_usd=100.0, max_positions=2)
+    eng = PortfolioEngine(s)
+    eng.step(TS, rows(), {c: rate(s, 0.5) for c in s.coins})
+    assert len(eng.positions) == 2
+    assert all(p.notional == pytest.approx(100 / 3, rel=0.01) for p in eng.positions.values())
+    assert eng.used_capital <= eng.equity
+    assert eng.free_capital < 1.0  # fully deployed
+
+
+# --- trend / combined -----------------------------------------------------------------
+def tsig(long=True, weight=1 / 3, dist=0.05):
+    return {"ready": True, "long": long, "weight": weight if long else 0.0, "dist": dist}
+
+
+def test_trend_signals_are_causal(s):
+    from arb.trend import trend_signals
+
+    df = make_markets(["BTC"], n=600)["BTC"]
+    full = trend_signals(df, s, 3)
+    cut = trend_signals(df.iloc[:400], s, 3)
+    pd.testing.assert_frame_equal(full.iloc[:400], cut)
+    assert not full["ready"].iloc[: s.trend_sma_days * 3 - 1].any()
+
+
+def test_trend_buys_on_signal_and_sells_when_it_flips(tmp_path):
+    s = Settings(kill_switch_file=tmp_path / "K", coins=["BTC"], strategy="trend")
+    eng = PortfolioEngine(s)
+    r0 = rows(px=100.0, coins=("BTC",))
+    res = eng.step(TS, r0, {"BTC": None}, trend={"BTC": tsig(weight=0.5)})
+    assert eng.trend_positions["BTC"].value == pytest.approx(5000)
+    assert res.trades[0]["strategy"] == "trend" and res.trades[0]["action"] == "open"
+    # Price +10%: P&L is directional (no hedge).
+    eng.step(TS + pd.Timedelta("8h"), rows(px=110.0, coins=("BTC",)), {"BTC": None},
+             trend={"BTC": tsig(weight=0.5)})
+    assert eng.totals["trend_pnl"] == pytest.approx(500)
+    res = eng.step(TS + pd.Timedelta("16h"), rows(px=110.0, coins=("BTC",)), {"BTC": None},
+                   trend={"BTC": tsig(long=False)})
+    assert not eng.trend_positions
+    close = res.trades[0]
+    assert close["action"] == "close"
+    assert eng.equity == pytest.approx(s.capital_usd + close["pnl"])
+
+
+def test_trend_rebalances_only_outside_band(tmp_path):
+    s = Settings(kill_switch_file=tmp_path / "K", coins=["BTC"], strategy="trend")
+    eng = PortfolioEngine(s)
+    eng.step(TS, rows(coins=("BTC",)), {"BTC": None}, trend={"BTC": tsig(weight=0.5)})
+    res = eng.step(TS + pd.Timedelta("8h"), rows(coins=("BTC",)), {"BTC": None},
+                   trend={"BTC": tsig(weight=0.55)})  # 10% drift: inside the 25% band
+    assert res.trades == []
+    res = eng.step(TS + pd.Timedelta("16h"), rows(coins=("BTC",)), {"BTC": None},
+                   trend={"BTC": tsig(weight=0.8)})
+    assert res.trades[0]["action"] == "resize" and res.trades[0]["side"] == "buy"
+
+
+def test_combined_trend_takes_capital_from_carry(s):
+    s = s.model_copy(update={"strategy": "combined"})
+    eng = PortfolioEngine(s)
+    flat = {c: tsig(long=False) for c in s.coins}
+    eng.step(TS, rows(), {c: rate(s, 0.5) for c in s.coins}, trend=flat)
+    assert len(eng.positions) == 2 and eng.free_capital < 10  # carry uses ~everything
+    res = eng.step(TS + pd.Timedelta("8h"), rows(), {c: rate(s, 0.5) for c in s.coins},
+                   trend={**flat, "BTC": tsig(weight=1 / 3)})
+    assert "BTC" in eng.trend_positions
+    closes = [t for t in res.trades if t["strategy"] == "carry" and t["action"] == "close"]
+    assert closes and "liberar capital" in closes[0]["reason"]
+    reopened = {t["coin"] for t in res.trades if t["strategy"] == "carry" and t["action"] == "open"}
+    assert closes[0]["coin"] not in reopened  # no same-bucket round trip
+    assert eng.used_capital <= eng.equity + 1e-6
+
+
+def test_trend_uses_its_own_drawdown_limit(tmp_path):
+    s = Settings(kill_switch_file=tmp_path / "K", coins=["BTC"], strategy="trend")
+    eng = PortfolioEngine(s)
+    eng.step(TS, rows(coins=("BTC",)), {"BTC": None}, trend={"BTC": tsig(weight=1.0)})
+    eng.step(TS + pd.Timedelta("8h"), rows(px=90.0, coins=("BTC",)), {"BTC": None},
+             trend={"BTC": tsig(weight=1.0)})
+    assert not eng.halted  # -10% is fine for a directional strategy (limit 45%)
+    eng.step(TS + pd.Timedelta("16h"), rows(px=50.0, coins=("BTC",)), {"BTC": None},
+             trend={"BTC": tsig(weight=1.0)})
+    assert eng.halted and not eng.trend_positions
+
+
+def test_simulation_trend_and_combined_reconcile(s):
+    data = make_markets(s.coins, n=500)
+    for strat in ("trend", "combined"):
+        sim = Simulation(s, data, model="naive", strategy=strat)
+        sim.run_all()
+        st = sim.stats()
+        assert st["equity"] == pytest.approx(
+            s.capital_usd + st["funding_pnl"] + st["basis_pnl"] + st["trend_pnl"] - st["costs"])

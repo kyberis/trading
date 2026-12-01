@@ -11,6 +11,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from arb.config import Settings
+from arb.portfolio import STRATEGIES
 from arb.sim import SimRunner
 
 STATIC = Path(__file__).parent / "static"
@@ -21,11 +22,14 @@ class Control(BaseModel):
     speed: float | None = None
     model: str | None = None
     start: str | None = None
+    strategy: str | None = None
 
 
 def create_app(settings: Settings, source: str = "exchange", model: str | None = None,
-               start: str | None = None, speed: float = 20.0) -> FastAPI:
-    runner = SimRunner(settings, source=source, model=model, start=start, speed=speed)
+               start: str | None = None, speed: float = 20.0,
+               strategy: str | None = None) -> FastAPI:
+    runner = SimRunner(settings, source=source, model=model, start=start, speed=speed,
+                       strategy=strategy)
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
@@ -49,8 +53,11 @@ def create_app(settings: Settings, source: str = "exchange", model: str | None =
     def control(c: Control) -> dict:
         if c.model and c.model not in ("ml", "naive"):
             return {"ok": False, "error": "model debe ser 'ml' o 'naive'"}
+        if c.strategy and c.strategy not in STRATEGIES:
+            return {"ok": False, "error": f"strategy debe ser una de {STRATEGIES}"}
         # start: None keeps the previous value, "" clears it.
-        runner.control(c.action, speed=c.speed, model=c.model, start=c.start)
+        runner.control(c.action, speed=c.speed, model=c.model, start=c.start,
+                       strategy=c.strategy)
         return {"ok": True}
 
     return app
