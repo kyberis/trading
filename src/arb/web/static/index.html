@@ -2,378 +2,107 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Crypto Strategy Monitor</title>
-<script src="/static/vendor/chart.umd.js"></script>
-<style>
-:root {
-  --bg: #f6f7f9; --panel: #ffffff; --text: #1b1f24; --muted: #5f6b7a; --border: #e2e6eb;
-  --accent: #2563eb; --pos: #15803d; --neg: #b91c1c; --warn: #b45309;
-  --c-btc: #f59e0b; --c-eth: #6366f1; --c-sol: #10b981; --c-eq: #2563eb;
-  --chip: #eef2f7;
-}
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    --bg: #0f1216; --panel: #171b21; --text: #e6e9ee; --muted: #8b96a5; --border: #2a313a;
-    --accent: #60a5fa; --pos: #4ade80; --neg: #f87171; --warn: #fbbf24;
-    --c-eq: #60a5fa; --chip: #222831;
-  }
-}
-* { box-sizing: border-box; }
-body { margin: 0; background: var(--bg); color: var(--text);
-  font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
-header { position: sticky; top: 0; z-index: 5; background: var(--panel);
-  border-bottom: 1px solid var(--border); padding: 10px 16px; }
-.bar { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; max-width: 1400px; margin: 0 auto; }
-h1 { font-size: 16px; margin: 0; font-weight: 650; }
-.badge { padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 600;
-  background: var(--chip); color: var(--muted); text-transform: uppercase; letter-spacing: .03em; }
-.badge.live { background: #dc2626; color: #fff; }
-.badge.replay { background: var(--accent); color: #fff; }
-.controls { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-left: auto; }
-button, select, input { font: inherit; color: var(--text); background: var(--chip);
-  border: 1px solid var(--border); border-radius: 6px; padding: 4px 10px; }
-button { cursor: pointer; }
-button:hover { border-color: var(--accent); }
-button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
-.progress { flex-basis: 100%; height: 4px; background: var(--chip); border-radius: 2px; overflow: hidden; max-width: 1400px; margin: 8px auto 0; }
-.progress > div { height: 100%; background: var(--accent); width: 0; transition: width .3s; }
-main { max-width: 1400px; margin: 0 auto; padding: 16px; display: grid; gap: 16px; }
-.kpis { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
-.kpi, .panel { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; }
-.kpi { padding: 10px 12px; }
-.kpi .l { color: var(--muted); font-size: 12px; }
-.kpi .v { font-size: 20px; font-weight: 650; font-variant-numeric: tabular-nums; }
-.panel { padding: 12px 14px; min-width: 0; }
-.panel h2 { font-size: 13px; margin: 0 0 8px; color: var(--muted); font-weight: 600;
-  text-transform: uppercase; letter-spacing: .04em; }
-.grid2 { display: grid; grid-template-columns: 2fr 1fr; gap: 16px; }
-@media (max-width: 900px) { .grid2 { grid-template-columns: 1fr; } }
-.chart { position: relative; height: 280px; }
-.coins { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; }
-.coin { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; border-left-width: 4px; }
-.coin .name { font-weight: 650; display: flex; justify-content: space-between; }
-.coin .apr { font-size: 18px; font-weight: 650; font-variant-numeric: tabular-nums; }
-.coin .why { color: var(--muted); font-size: 12px; }
-.act { font-size: 11px; font-weight: 700; padding: 1px 6px; border-radius: 4px; background: var(--chip); }
-.act.open { background: var(--pos); color: #fff; } .act.close, .act.rotate_out { background: var(--neg); color: #fff; }
-.table-wrap { overflow-x: auto; }
-.table-wrap.scroll { max-height: 560px; overflow-y: auto; }
-.table-wrap.scroll th { position: sticky; top: 0; background: var(--panel); }
-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
-th, td { text-align: right; padding: 5px 8px; border-bottom: 1px solid var(--border); white-space: nowrap; }
-th { color: var(--muted); font-weight: 600; font-size: 12px; }
-th:first-child, td:first-child, td.l, th.l { text-align: left; }
-td.reason { text-align: left; color: var(--muted); white-space: normal; min-width: 180px; }
-.pos { color: var(--pos); } .neg { color: var(--neg); } .muted { color: var(--muted); }
-.warn { color: var(--warn); font-size: 13px; }
-.empty { color: var(--muted); padding: 8px 0; }
-.small { font-size: 12px; color: var(--muted); }
-</style>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Crypto Strategy Lab</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap">
+<link rel="stylesheet" href="/static/app.css">
 </head>
 <body>
-<header>
+<header class="top">
   <div class="bar">
-    <h1>Crypto Strategies · paper trading</h1>
-    <span id="mode" class="badge">…</span>
-    <span id="clock" class="small"></span>
-    <div class="controls">
-      <button id="play" class="primary">⏸ Pausa</button>
-      <button id="step" title="Avanzar un bucket de 8h">+8h</button>
-      <label class="small">Velocidad
-        <select id="speed">
-          <option value="2">2/s</option><option value="10">10/s</option>
-          <option value="20" selected>20/s</option><option value="60">60/s</option>
-          <option value="0">máx</option>
-        </select></label>
-      <button id="skip" title="Simular todo el histórico de golpe y pasar a vivo">⏭ Hasta hoy</button>
-      <label class="small">Estrategia
-        <select id="strategy"><option value="carry">Funding carry</option><option value="trend">Tendencia</option>
-          <option value="combined">Combinada</option></select></label>
-      <label class="small">Modelo
-        <select id="model"><option value="ml">ML (LightGBM)</option><option value="naive">Naive</option></select></label>
-      <label class="small">Operar desde <input id="start" type="date"></label>
-      <button id="reset">↺ Reiniciar</button>
+    <div class="brand">
+      <span class="logo" aria-hidden="true">◧</span>
+      <div>
+        <h1>Crypto Strategy Lab</h1>
+        <div class="sub" id="sub">Cargando resultados…</div>
+      </div>
+    </div>
+    <div class="controls" role="group" aria-label="Controles de la simulación">
+      <div class="seg" id="strategy" role="radiogroup" aria-label="Estrategia">
+        <button data-v="carry" role="radio">Carry</button>
+        <button data-v="trend" role="radio">Tendencia</button>
+        <button data-v="combined" role="radio">Combinada</button>
+      </div>
+      <label class="ctl">Modelo
+        <select id="model"><option value="ml">ML</option><option value="naive">Naive</option></select>
+      </label>
+      <div class="transport">
+        <button id="back" title="Retroceder" aria-label="Retroceder">◀</button>
+        <button id="play" class="primary" aria-label="Reproducir">▶ Reproducir</button>
+        <button id="fwd" title="Avanzar" aria-label="Avanzar">▶</button>
+        <select id="speed" aria-label="Velocidad">
+          <option value="4">4×</option><option value="12" selected>12×</option>
+          <option value="40">40×</option><option value="120">120×</option>
+        </select>
+        <button id="end" title="Ir al último dato">Hoy ⏭</button>
+      </div>
     </div>
   </div>
-  <div class="progress"><div id="prog"></div></div>
+  <div class="scrub">
+    <input id="cursor" type="range" min="0" max="0" value="0" aria-label="Fecha de la simulación">
+    <span id="clock" class="mono"></span>
+  </div>
 </header>
 
-<main>
-  <section class="kpis" id="kpis"></section>
+<main id="main">
+  <div id="notice" class="notice" hidden></div>
+  <section class="kpis" id="kpis" aria-label="Resumen"></section>
 
-  <section class="grid2">
+  <section class="row two">
     <div class="panel">
-      <h2>Equity (USD) vs comprar y mantener · ▲ compra/apertura ▼ venta/cierre</h2>
-      <div class="chart"><canvas id="eqChart"></canvas></div>
+      <div class="phead"><h2>Equity</h2><span class="legend" id="eqLegend"></span></div>
+      <div class="chart tall"><canvas id="eqChart"></canvas></div>
     </div>
     <div class="panel">
-      <h2>Qué está pensando el modelo</h2>
-      <div id="thinking" class="coins"></div>
-      <div id="warnings" style="margin-top:10px"></div>
+      <div class="phead"><h2>Qué decide el modelo</h2><span class="muted mono" id="thinkingAt"></span></div>
+      <div id="thinking" class="thinking"></div>
     </div>
   </section>
 
   <section class="panel" id="trendPanel">
-    <h2>Tendencia: distancia del precio a su media móvil (sobre 0% = comprado)</h2>
+    <div class="phead"><h2>Tendencia · precio vs. media móvil</h2><span class="muted">sobre 0 % = comprado</span></div>
     <div class="chart"><canvas id="trendChart"></canvas></div>
   </section>
 
   <section class="panel" id="aprPanel">
-    <h2>Carry: APR de funding predicho por el modelo vs umbrales de entrada/salida</h2>
+    <div class="phead"><h2>Carry · APR de funding predicho</h2><span class="muted" id="aprNote"></span></div>
     <div class="chart"><canvas id="aprChart"></canvas></div>
   </section>
 
-  <section class="grid2">
+  <section class="row two">
     <div class="panel">
-      <h2 id="trendPosTitle">Posiciones de tendencia (spot long, sin cobertura)</h2>
-      <div class="table-wrap" id="trendPosWrap"><table id="trendPositions"></table></div>
-      <h2 id="carryPosTitle" style="margin-top:14px">Posiciones de carry (spot long + perp short)</h2>
-      <div class="table-wrap" id="carryPosWrap"><table id="positions"></table></div>
-      <div id="free" class="small" style="margin-top:6px"></div>
+      <div class="phead"><h2>Posiciones abiertas</h2><span class="muted" id="posNote"></span></div>
+      <div class="tw"><table id="positions"></table></div>
     </div>
     <div class="panel">
-      <h2>Por moneda</h2>
-      <div class="table-wrap"><table id="bycoin"></table></div>
+      <div class="phead"><h2>Resultado por moneda</h2></div>
+      <div class="tw"><table id="bycoin"></table></div>
     </div>
-  </section>
-
-  <section class="panel" id="livePanel">
-    <h2>Mercado en vivo</h2>
-    <div class="table-wrap"><table id="live"></table></div>
-    <div id="liveInfo" class="small" style="margin-top:6px"></div>
   </section>
 
   <section class="panel">
-    <h2>Transacciones</h2>
-    <div class="table-wrap scroll"><table id="trades"></table></div>
+    <div class="phead">
+      <h2>Mercado ahora</h2>
+      <span class="muted" id="liveAt"></span>
+      <button id="refresh" class="ghost">Actualizar datos</button>
+    </div>
+    <div class="tw"><table id="live"></table></div>
+    <p class="muted small" id="dataInfo"></p>
   </section>
 
-  <p class="small">Simulación de paper trading: no se envía ninguna orden real. Costos incluidos: fees taker de
-    ambas patas + slippage. El modelo solo usa información disponible en cada momento (walk-forward).</p>
+  <section class="panel">
+    <div class="phead"><h2>Transacciones</h2><span class="muted" id="tradeCount"></span></div>
+    <div class="tw scroll"><table id="trades"></table></div>
+  </section>
+
+  <footer class="muted small">
+    Paper trading: no se envía ninguna orden real. Costos incluidos (comisiones taker de cada pata + slippage).
+    Cada decisión usa solo la información disponible en ese momento.
+  </footer>
 </main>
 
-<script>
-const $ = (id) => document.getElementById(id);
-const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
-const COIN_COLOR = { BTC: "--c-btc", ETH: "--c-eth", SOL: "--c-sol" };
-const coinColor = (c, i) => css(COIN_COLOR[c] || ["--c-btc", "--c-eth", "--c-sol"][i % 3]);
-const usd = (v, d = 2) => v == null ? "—" : v.toLocaleString("es-ES", { minimumFractionDigits: d, maximumFractionDigits: d });
-const pct = (v, d = 2) => v == null ? "—" : (v * 100).toFixed(d) + "%";
-const sign = (v) => v == null ? "" : v > 0 ? "pos" : v < 0 ? "neg" : "";
-const fdate = (s, time = true) => {
-  if (!s) return "—";
-  const d = new Date(s.endsWith("Z") || s.includes("+") ? s : s + "Z");
-  return d.toLocaleString("es-ES", time ? { dateStyle: "short", timeStyle: "short", timeZone: "UTC" }
-                                        : { dateStyle: "medium", timeZone: "UTC" });
-};
-const STRAT = { carry: "Carry", trend: "Tendencia" };
-const TREND_ACTION = { open: "COMPRAR", close: "VENDER", resize: "AJUSTAR" };
-const ACTION = { off: "—", out: "FUERA", open: "ABRIR", close: "CERRAR", hold: "MANTENER", wait: "ESPERAR", rotate_out: "ROTAR" };
-
-let equity = [], apr = [], lastCursor = -1, state = null, coins = [];
-let eqChart, aprChart, trendChart;
-
-function initCharts(s) {
-  coins = s.settings.coins;
-  eqChart?.destroy(); aprChart?.destroy(); trendChart?.destroy();
-  const opts = (yfmt) => {
-    const grid = { color: css("--border") }, tick = { color: css("--muted"), maxTicksLimit: 8 };
-    return {
-      animation: false, responsive: true, maintainAspectRatio: false, parsing: false, normalized: true,
-      interaction: { mode: "index", intersect: false },
-      scales: { x: { type: "linear", grid, ticks: { ...tick, callback: (v) => fdate(new Date(v).toISOString(), false) } },
-                y: { grid, ticks: { ...tick, ...(yfmt ? { callback: yfmt } : {}) } } },
-      plugins: { legend: { labels: { color: css("--text"), boxWidth: 12 } },
-                 tooltip: { callbacks: { title: (it) => fdate(new Date(it[0].parsed.x).toISOString()) } } },
-    };
-  };
-  eqChart = new Chart($("eqChart"), { type: "line", options: opts(), data: { datasets: [
-    { label: "Equity", data: [], borderColor: css("--c-eq"), borderWidth: 1.5, pointRadius: 0 },
-    { label: "Apertura", data: [], type: "scatter", pointStyle: "triangle", pointRadius: 6, backgroundColor: css("--pos") },
-    { label: "Cierre", data: [], type: "scatter", pointStyle: "triangle", rotation: 180, pointRadius: 6, backgroundColor: css("--neg") },
-    { label: "Comprar y mantener (1/3 c/u)", data: [], borderColor: css("--muted"), borderDash: [4, 4], borderWidth: 1, pointRadius: 0 },
-  ] } });
-  trendChart = new Chart($("trendChart"), { type: "line", options: opts((v) => (v * 100).toFixed(0) + "%"), data: { datasets: [
-    ...coins.map((c, i) => ({ label: c, data: [], borderColor: coinColor(c, i), borderWidth: 1.3, pointRadius: 0 })),
-    { label: "Media móvil", data: [], borderColor: css("--muted"), borderDash: [6, 4], borderWidth: 1, pointRadius: 0 },
-  ] } });
-  aprChart = new Chart($("aprChart"), { type: "line", options: opts((v) => (v * 100).toFixed(0) + "%"), data: { datasets: [
-    ...coins.map((c, i) => ({ label: c, data: [], borderColor: coinColor(c, i), borderWidth: 1.3, pointRadius: 0, spanGaps: false })),
-    { label: "Entrada " + pct(s.settings.entry_apr, 0), data: [], borderColor: css("--pos"), borderDash: [6, 4], borderWidth: 1, pointRadius: 0 },
-    { label: "Salida " + pct(s.settings.exit_apr, 0), data: [], borderColor: css("--neg"), borderDash: [6, 4], borderWidth: 1, pointRadius: 0 },
-  ] } });
-}
-
-const t = (s) => Date.parse(s + "Z");
-
-function updateCharts(s) {
-  const x0 = s.status.first_ts ? t(s.status.first_ts) : undefined, x1 = s.status.last_ts ? t(s.status.last_ts) : undefined;
-  for (const ch of [eqChart, aprChart, trendChart]) { ch.options.scales.x.min = x0; ch.options.scales.x.max = x1; }
-  eqChart.data.datasets[0].data = equity.map((r) => ({ x: t(r.ts), y: r.equity }));
-  const eqAt = new Map(equity.map((r) => [r.ts, r.equity]));
-  const marks = (a) => s.trades.filter((x) => x.action === a && eqAt.has(x.ts)).map((x) => ({ x: t(x.ts), y: eqAt.get(x.ts) }));
-  eqChart.data.datasets[1].data = marks("open");
-  eqChart.data.datasets[2].data = marks("close");
-  const startIdx = Math.max(0, apr.findIndex((r) => !s.status.start || r.ts >= s.status.start));
-  const p0 = apr[startIdx]?.price;
-  eqChart.data.datasets[3].data = p0 ? apr.slice(startIdx).map((r) => ({ x: t(r.ts),
-    y: s.settings.capital * coins.reduce((a, c) => a + r.price[c] / p0[c], 0) / coins.length })) : [];
-  eqChart.update("none");
-  coins.forEach((c, i) => {
-    trendChart.data.datasets[i].data = apr.map((r) => ({ x: t(r.ts), y: r.sma && r.sma[c] ? r.price[c] / r.sma[c] - 1 : null }));
-  });
-  if (apr.length) trendChart.data.datasets[coins.length].data = [{ x: t(apr[0].ts), y: 0 }, { x: t(apr[apr.length - 1].ts), y: 0 }];
-  trendChart.update("none");
-  coins.forEach((c, i) => {
-    aprChart.data.datasets[i].data = apr.map((r) => ({ x: t(r.ts), y: r.pred[c] ?? null }));
-  });
-  if (apr.length) {
-    aprChart.data.datasets[coins.length].data = [{ x: x0, y: s.settings.entry_apr }, { x: x1, y: s.settings.entry_apr }];
-    aprChart.data.datasets[coins.length + 1].data = [{ x: x0, y: s.settings.exit_apr }, { x: x1, y: s.settings.exit_apr }];
-  }
-  aprChart.update("none");
-}
-
-function kpis(s) {
-  const st = s.stats || {};
-  const items = [
-    ["Equity", usd(st.equity) + " $", sign((st.equity ?? 0) - s.settings.capital)],
-    ["Retorno total", pct(st.total_return), sign(st.total_return)],
-    ["APR sobre capital", pct(st.apr_on_capital), sign(st.apr_on_capital)],
-    ...(s.status.strategy !== "carry" ? [["P&L tendencia (precio)", usd(st.trend_pnl) + " $", sign(st.trend_pnl)]] : []),
-    ...(s.status.strategy !== "trend" ? [["Funding cobrado", usd(st.funding_pnl) + " $", sign(st.funding_pnl)],
-      ["P&L basis", usd(st.basis_pnl) + " $", sign(st.basis_pnl)]] : []),
-    ["Costos (fees+slip)", "−" + usd(st.costs) + " $", "neg"],
-    ["Max drawdown", pct(st.max_drawdown), "neg"],
-    ["Sharpe", st.sharpe == null ? "—" : st.sharpe.toFixed(2), ""],
-    ["Trades cerrados", (st.trades_closed ?? 0) + (st.win_rate != null ? ` · ${pct(st.win_rate, 0)} ganados` : ""), ""],
-    ["Tiempo en mercado", pct(st.time_in_market, 0), ""],
-    ["Comprar y mantener", pct(st.buy_hold_return), sign(st.buy_hold_return)],
-    ...(s.live_equity != null && s.status.done ? [["Equity a precios de ahora", usd(s.live_equity) + " $", sign(s.live_equity - s.settings.capital)]] : []),
-  ];
-  $("kpis").innerHTML = items.map(([l, v, c]) => `<div class="kpi"><div class="l">${l}</div><div class="v ${c}">${v}</div></div>`).join("");
-}
-
-function thinking(s) {
-  const last = s.decisions[s.decisions.length - 1];
-  if (!last) { $("thinking").innerHTML = `<div class="empty">Esperando el primer bucket…</div>`; return; }
-  $("thinking").innerHTML = coins.map((c, i) => {
-    const d = last.decisions[c] || {};
-    const act = d.action === "hold" && !d.held ? "out" : d.action;
-    const tr = d.trend;
-    const trendHtml = tr ? `<div class="name" style="margin-top:6px">Tendencia <span class="act ${tr.state === "long" ? "open" : tr.held ? "close" : ""}">${
-        tr.state === "long" ? "COMPRADO" : tr.state === "flat" ? "FUERA" : "ESPERAR"}</span></div>
-      <div class="why">${tr.reason}</div>` : "";
-    const carryHtml = d.action === "off" ? "" : `<div class="name" style="margin-top:6px">Carry <span class="act ${act}">${ACTION[act] || act}</span></div>
-      <div class="apr ${sign(d.apr)}">${d.apr == null ? "—" : pct(d.apr, 1)}</div>
-      <div class="why">${d.held ? "En cartera · " : ""}${d.reason || ""}</div>`;
-    return `<div class="coin" style="border-left-color:${coinColor(c, i)}">
-      <div class="name">${c}</div>${trendHtml}${carryHtml}</div>`;
-  }).join("") + `<div class="small" style="grid-column:1/-1">Decisión del ${fdate(last.ts)} UTC${s.status.strategy !== "trend" ? " · carry: APR anualizado predicho para la próxima semana" : ""}</div>`;
-  $("warnings").innerHTML = s.warnings.slice(-4).reverse().map((w) => `<div class="warn">⚠ ${fdate(w.ts)} — ${w.text}</div>`).join("");
-}
-
-function positions(s) {
-  const strat = s.status.strategy;
-  for (const [id, on] of [["trendPosTitle", strat !== "carry"], ["trendPosWrap", strat !== "carry"],
-                          ["carryPosTitle", strat !== "trend"], ["carryPosWrap", strat !== "trend"]]) $(id).style.display = on ? "" : "none";
-  const tps = s.positions.filter((p) => p.strategy === "trend");
-  $("trendPositions").innerHTML = !tps.length ? `<tr><td class="empty">Sin posiciones de tendencia: en USDT.</td></tr>` :
-    `<tr><th>Moneda</th><th>Valor</th><th>Cantidad</th><th>Entrada</th><th>Actual</th><th class="l">Desde</th><th>P&L precio</th><th>Costos</th><th>P&L</th><th>vs media</th></tr>` +
-    tps.map((p) => `<tr><td><b>${p.coin}</b></td><td>${usd(p.value)}</td><td>${p.qty.toPrecision(4)}</td><td>${usd(p.entry_px)}</td><td>${usd(p.last_px)}</td>
-      <td class="l">${fdate(p.opened_at)}</td><td class="${sign(p.price_pnl)}">${usd(p.price_pnl)}</td><td class="neg">−${usd(p.costs)}</td>
-      <td class="${sign(p.pnl)}"><b>${usd(p.pnl)}</b>${p.live_pnl != null ? `<div class="small">vivo ${usd(p.live_pnl)}</div>` : ""}</td>
-      <td>${pct(p.last_dist, 1)}</td></tr>`).join("");
-  s = { ...s, positions: s.positions.filter((p) => p.strategy !== "trend") };
-  if (!s.positions.length) {
-    $("positions").innerHTML = `<tr><td class="empty">Sin posiciones de carry.</td></tr>`;
-  } else {
-    $("positions").innerHTML = `<tr><th>Moneda</th><th>Nocional</th><th class="l">Desde</th><th>Buckets</th><th>Funding</th><th>Basis</th><th>Costos</th><th>P&L</th><th>APR pred.</th><th>Uso liq.</th></tr>` +
-      s.positions.map((p) => `<tr><td><b>${p.coin}</b></td><td>${usd(p.notional, 0)}</td><td class="l">${fdate(p.opened_at)}</td><td>${p.periods}</td>
-        <td class="pos">${usd(p.funding_pnl)}</td><td class="${sign(p.basis_pnl)}">${usd(p.basis_pnl)}</td><td class="neg">−${usd(p.costs)}</td>
-        <td class="${sign(p.pnl)}"><b>${usd(p.pnl)}</b>${p.live_pnl != null ? `<div class="small">vivo ${usd(p.live_pnl)}</div>` : ""}</td>
-        <td>${pct(p.last_apr, 1)}</td><td class="${p.liq_usage > 0.5 ? "neg" : ""}">${pct(p.liq_usage, 0)}</td></tr>`).join("");
-  }
-  $("free").textContent = `Capital libre (USDT): ${usd(s.free_capital)} $ · carry: máx ${s.settings.max_positions} posiciones, perp ${s.settings.leverage}x · tendencia: media ${s.settings.trend_sma_days}d, vol objetivo ${pct(s.settings.trend_target_vol, 0)} · corte por drawdown ${pct(s.settings.max_drawdown, 0)} · spot ${s.settings.spot_exchange}, perp ${s.settings.perp_exchange}`;
-  const bc = (s.stats || {}).by_coin || {};
-  $("bycoin").innerHTML = `<tr><th>Moneda</th><th>Trades</th><th>Tendencia</th><th>Carry</th><th>P&L total</th><th>Tiempo en cartera</th></tr>` +
-    coins.map((c) => { const b = bc[c] || {}; return `<tr><td><b>${c}</b></td><td>${b.trades ?? 0}</td>
-      <td class="${sign(b.trend_pnl)}">${usd(b.trend_pnl)}</td><td class="${sign(b.carry_pnl)}">${usd(b.carry_pnl)}</td>
-      <td class="${sign(b.pnl)}"><b>${usd(b.pnl)}</b></td><td>${pct(b.time_held, 0)}</td></tr>`; }).join("");
-}
-
-function live(s) {
-  const L = s.live;
-  $("livePanel").style.display = L.enabled ? "" : "none";
-  if (!L.enabled) return;
-  const rows = Object.entries(L.coins || {});
-  $("live").innerHTML = rows.length ? `<tr><th>Moneda</th><th>Spot</th><th>Perp</th><th>Basis</th><th>Funding próximo</th><th>Funding APR</th></tr>` +
-    rows.map(([c, q]) => q.error ? `<tr><td>${c}</td><td colspan="5" class="neg">${q.error}</td></tr>` :
-      `<tr><td><b>${c}</b></td><td>${usd(q.spot)}</td><td>${usd(q.perp)}</td><td>${pct(q.basis, 3)}</td>
-       <td>${pct(q.funding_rate, 4)} / ${q.funding_interval_h}h</td><td class="${sign(q.funding_apr)}">${pct(q.funding_apr, 1)}</td></tr>`).join("")
-    : `<tr><td class="empty">Se activa cuando la simulación llega al presente (pulsá “Hasta hoy”).</td></tr>`;
-  $("liveInfo").textContent = (L.last_poll ? `Última consulta: ${fdate(L.last_poll)} UTC` : "") +
-    (L.next_bucket ? ` · próximo bucket de decisión: ${fdate(L.next_bucket)} UTC` : "") + (L.error ? ` · error: ${L.error}` : "");
-}
-
-function trades(s) {
-  const tr = s.trades.slice().reverse();
-  $("trades").innerHTML = tr.length ? `<tr><th class="l">Fecha (UTC)</th><th class="l">Estrategia</th><th class="l">Moneda</th><th class="l">Acción</th><th>Nocional</th><th>Spot</th><th>Perp</th><th>Costo</th><th>Duración</th><th>P&L realizado</th><th class="l">Motivo</th></tr>` +
-    tr.map((x) => { const tr = x.strategy === "trend";
-      const lbl = tr ? (x.action === "resize" ? (x.side === "buy" ? "AUMENTAR" : "REDUCIR") : TREND_ACTION[x.action]) : ACTION[x.action];
-      const cls = x.action === "resize" ? (x.side === "buy" ? "open" : "close") : x.action;
-      return `<tr><td class="l">${fdate(x.ts)}</td><td class="l">${STRAT[x.strategy || "carry"]}</td><td class="l"><b>${x.coin}</b></td>
-      <td class="l"><span class="act ${cls}">${lbl}</span></td><td>${usd(x.notional, 0)}</td>
-      <td>${usd(x.spot_px)}</td><td>${x.perp_px == null ? "—" : usd(x.perp_px)}</td><td class="neg">−${usd(x.cost)}</td>
-      <td>${x.action === "close" ? (x.periods * 8 / 24).toFixed(1) + " d" : ""}</td>
-      <td class="${sign(x.pnl)}">${x.pnl == null ? "" : "<b>" + usd(x.pnl) + "</b>" +
-        (tr ? `<div class="small">precio ${usd(x.price_pnl)} · costos −${usd(x.total_costs)}</div>`
-            : `<div class="small">funding ${usd(x.funding_pnl)} · basis ${usd(x.basis_pnl)} · costos −${usd(x.total_costs)}</div>`)}</td>
-      <td class="reason">${x.reason}</td></tr>`; }).join("")
-    : `<tr><td class="empty">Todavía no hubo operaciones.</td></tr>`;
-}
-
-function header(s) {
-  const st = s.status;
-  const label = { live: "● En vivo", replay: "Replay histórico", pausa: "Pausa", fin: "Fin" }[st.mode] || st.mode;
-  $("mode").textContent = label; $("mode").className = "badge " + st.mode;
-  $("clock").textContent = `${fdate(st.current_ts)} UTC · ${st.cursor}/${st.total} buckets · ${{ carry: "carry", trend: "tendencia", combined: "combinada" }[st.strategy]}` + (st.strategy !== "trend" ? ` · modelo ${st.model}` : "") + (st.halted ? " · DETENIDO" : "");
-  if (document.activeElement !== $("strategy")) $("strategy").value = st.strategy;
-  $("aprPanel").style.display = st.strategy === "trend" ? "none" : "";
-  $("trendPanel").style.display = st.strategy === "carry" ? "none" : "";
-  $("prog").style.width = (st.total ? 100 * st.cursor / st.total : 0) + "%";
-  $("play").textContent = st.playing ? "⏸ Pausa" : "▶ Reproducir";
-  $("play").className = st.playing ? "" : "primary";
-  if (document.activeElement !== $("speed")) $("speed").value = String(st.speed);
-  if (document.activeElement !== $("model")) $("model").value = st.model;
-}
-
-async function poll() {
-  try {
-    let since = equity.length;
-    let s = await (await fetch(`/api/state?since=${since}`)).json();
-    if (s.status.cursor < lastCursor || since > s.status.cursor) {  // reset happened
-      equity = []; apr = [];
-      s = await (await fetch(`/api/state?since=0`)).json();
-    }
-    if (!state || state.settings.coins.join() !== s.settings.coins.join()) initCharts(s);
-    equity = equity.concat(s.equity); apr = apr.concat(s.apr);
-    lastCursor = s.status.cursor; state = s;
-    header(s); kpis(s); thinking(s); positions(s); live(s); trades(s); updateCharts(s);
-  } catch (e) { $("clock").textContent = "Sin conexión con el servidor…"; }
-  setTimeout(poll, 700);
-}
-
-const ctl = (body) => fetch("/api/control", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-$("play").onclick = () => ctl({ action: state?.status.playing ? "pause" : "play" });
-$("step").onclick = () => ctl({ action: "step" });
-$("skip").onclick = () => ctl({ action: "skip" });
-$("speed").onchange = (e) => ctl({ action: "speed", speed: Number(e.target.value) });
-$("reset").onclick = () => { equity = []; apr = []; lastCursor = -1;
-  ctl({ action: "reset", model: $("model").value, strategy: $("strategy").value, start: $("start").value || "" }); };
-$("strategy").onchange = () => $("reset").click();
-poll();
-</script>
+<script src="/static/vendor/chart.umd.js"></script>
+<script src="/static/app.js"></script>
 </body>
 </html>

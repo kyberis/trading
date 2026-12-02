@@ -79,26 +79,42 @@ def backtest(
 
 
 @app.command()
-def web(
-    synthetic: bool = typer.Option(False, help="Use synthetic data (no exchange needed)"),
-    model: str = typer.Option(None, help="'ml' or 'naive'"),
-    speed: float = typer.Option(20.0, help="Replay speed in 8h buckets per second (0 = max)"),
-    start: str = typer.Option(None, help="Only trade from this date (YYYY-MM-DD)"),
-    host: str = typer.Option(None), port: int = typer.Option(None),
-    strategy: str = typer.Option(None, help="'carry', 'trend' or 'combined' "
-                                            "(default ARB_STRATEGY)"),
+def update(
+    synthetic: bool = typer.Option(False, help="Demo results from synthetic markets"),
+    collect: bool = typer.Option(True, help="Download new data before simulating"),
 ) -> None:
-    """Web dashboard: replay the history, then keep paper trading live."""
+    """Refresh what the web app shows: new data, every strategy rerun, live snapshot."""
+    from arb.results import update as run
+
+    s = get_settings()
+    if synthetic:
+        s = s.model_copy(update={"results_path": s.results_path.with_name(
+            "results_synthetic.json")})
+    res = run(s, collect_data=collect, source="synthetic" if synthetic else "exchange")
+    typer.echo(f"{s.results_path}: {len(res['runs'])} runs, data until {res['data_until']}")
+    for key, r in res["runs"].items():
+        st = r["stats"]
+        typer.echo(f"  {key:<16} return {st['total_return']:+8.2%}  max DD "
+                   f"{st['max_drawdown']:7.2%}  trades {len(r['trades']):4d}")
+
+
+@app.command()
+def web(
+    synthetic: bool = typer.Option(False, help="Demo with synthetic markets (no exchanges)"),
+    host: str = typer.Option(None), port: int = typer.Option(None),
+    auto_update: bool = typer.Option(True, help="Refresh results every "
+                                                "ARB_AUTO_UPDATE_MINUTES"),
+) -> None:
+    """Start the web server: dashboard + API (http://127.0.0.1:8000)."""
     import uvicorn
 
     from arb.web.app import create_app
 
     s = get_settings()
-    _datasets(s, synthetic)  # fail early with a clear message when there is no data
-    app_ = create_app(s, source="synthetic" if synthetic else "exchange", model=model,
-                      start=start, speed=speed, strategy=strategy)
+    app_ = create_app(s, auto_update=auto_update and (s.auto_update_minutes > 0),
+                      source="synthetic" if synthetic else "exchange")
     h, p = host or s.web_host, port or s.web_port
-    typer.echo(f"Dashboard: http://{h}:{p}")
+    typer.echo(f"Dashboard: http://{h}:{p}   (API: /api/health, /api/results, /api/live)")
     uvicorn.run(app_, host=h, port=p, log_level="warning")
 
 
@@ -122,8 +138,8 @@ def paper(
 
     import pandas as pd
 
+    from arb.results import clean as _clean
     from arb.sim import SimRunner
-    from arb.web.app import _clean
 
     s = get_settings()
     if not s.paper:

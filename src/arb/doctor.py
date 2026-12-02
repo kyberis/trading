@@ -11,6 +11,7 @@ import sys
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from pathlib import Path
 
 import pandas as pd
 
@@ -151,15 +152,24 @@ def _web_smoke(s: Settings, rep: Report) -> None:
         warnings.simplefilter("ignore")
         from fastapi.testclient import TestClient
 
+    import tempfile
+
+    from arb.results import update
     from arb.web.app import create_app
 
-    app = create_app(s, source="synthetic", speed=0)
-    app.state.runner.control("pause")
-    with TestClient(app) as client:
-        for path in ("/", "/static/vendor/chart.umd.js", "/api/state"):
-            r = client.get(path)
-            rep.add(f"GET {path}", OK if r.status_code == 200 else FAIL, str(r.status_code),
-                    "Reinstalá el paquete (faltan archivos estáticos).")
+    with tempfile.TemporaryDirectory() as tmp:
+        demo = s.model_copy(update={"results_path": Path(tmp) / "results.json"})
+        update(demo, source="synthetic")
+        app = create_app(demo, auto_update=False)
+        with TestClient(app) as client:
+            for path in ("/", "/static/vendor/chart.umd.js", "/static/app.js", "/api/health",
+                         "/api/results"):
+                r = client.get(path)
+                rep.add(f"GET {path}", OK if r.status_code == 200 else FAIL,
+                        str(r.status_code), "Reinstalá el paquete (faltan archivos estáticos).")
+            runs = client.get("/api/results").json().get("runs", {})
+            rep.add("resultados de las 3 estrategias", OK if len(runs) >= 3 else FAIL,
+                    ", ".join(runs), "El cálculo de resultados no generó todas las corridas.")
 
 
 def _data(s: Settings, rep: Report) -> None:

@@ -22,8 +22,10 @@ Cautelas: la tendencia ganó sobre todo **saliéndose durante un mercado bajista
 ganancia vino de **ETH** (BTC y SOL ≈ 0). Gana pocas veces (≈ 20 % de las operaciones) y mucho en
 las que acierta; en mercados laterales suele perder de a poco. Dos años son una sola muestra.
 
-Incluye un **dashboard web** para ver al modelo operar: primero reproduce 2 años de historia
-real bucket a bucket (8h) y, al llegar al presente, sigue en **vivo** con datos actuales.
+Es un **proyecto web**: un servidor (FastAPI) sirve un dashboard donde se ve al modelo operar
+sobre 2 años de historia real, bucket a bucket (8h), hasta el último dato, más el mercado en vivo.
+El servidor no guarda estado (sirve resultados precalculados), así que corre igual en local y en
+**Vercel** ([docs/DEPLOY.md](docs/DEPLOY.md)).
 
 > Estado: **solo paper trading**. No se envían órdenes reales.
 
@@ -38,15 +40,18 @@ cp .env.example .env
 
 arb collect                 # baja ~2 años de funding + precios (unos 3-4 min)
 arb doctor                  # verifica config, motor, web, datos y exchanges
-arb web                     # http://127.0.0.1:8000
+arb update                  # corre las 3 estrategias -> data/results.json (1-3 min)
+arb web                     # servidor en http://127.0.0.1:8000 (se actualiza solo cada hora)
 ```
 
 Sin conexión a exchanges: `arb web --synthetic` usa mercados sintéticos.
 
 ## Dashboard
 
-- **Controles:** reproducir/pausa, avanzar 8h, velocidad, "Hasta hoy" (simula el resto de golpe
-  y pasa a vivo), elegir estrategia, modelo (ML / naive) y fecha desde la que se permite operar.
+- **Controles:** estrategia, modelo (ML / naive), reproducir/pausa, velocidad, avanzar/retroceder,
+  "Hoy" y una barra para ir a cualquier fecha. Cambiar de estrategia es instantáneo (ya están
+  todas calculadas).
+- **API:** `/api/health`, `/api/results`, `/api/live`, `POST /api/update` (ver docs/INDEX.md §6).
 - **Tendencia:** distancia de cada moneda a su media móvil; posiciones con P&L de precio.
 - **Equity a precios de ahora:** en vivo, las posiciones se marcan con precios actuales y el
   funding horario ya cobrado, sin esperar al cierre del bucket de 8h.
@@ -93,15 +98,16 @@ algunas regiones (p. ej. EE. UU.).
 ```bash
 arb collect [--days 730]                  # descarga incremental a data/arb.duckdb
 arb backtest [--strategy carry|trend|combined] [--model ml|naive] [--start 2025-06-01] [--trades]
-arb web [--strategy …] [--speed 20] [--model ml] [--start …] [--synthetic] [--port 8000]
+arb update [--synthetic] [--no-collect]   # datos nuevos + recalcula lo que muestra la web
+arb web [--synthetic] [--host 0.0.0.0] [--port 8000] [--no-auto-update]
 arb paper [--strategy …] [--capital 100] [--from-now] [--minutes 60] [--out data/run.jsonl]
                                           # sin web: aprende de la historia, opera en vivo, loguea
 arb doctor [--offline]                    # chequeo de punta a punta (ver docs/INDEX.md §3)
 pytest
 ```
 
-No corras `arb collect` mientras `arb web` está abierto (DuckDB bloquea el archivo); el dashboard
-ya actualiza los datos solo.
+`arb web` llama a `arb update` solo (cada `ARB_AUTO_UPDATE_MINUTES`); no corras `arb collect` a
+mano mientras se está actualizando (DuckDB bloquea el archivo).
 
 ## Módulos
 
@@ -114,8 +120,9 @@ ya actualiza los datos solo.
 | `strategy.py` | Reglas de entrada/salida con histéresis y chequeo de costos. |
 | `trend.py` | Señales de tendencia (media móvil + tamaño por volatilidad), sin look-ahead. |
 | `portfolio.py` | Carry + tendencia sobre un mismo capital: selección, rotación, riesgo, P&L. |
-| `sim.py` | Replay + vivo, en un hilo con controles; snapshot JSON para la web. |
-| `web/` | FastAPI + dashboard (Chart.js incluido localmente). |
+| `sim.py` | Simulación paso a paso (replay y vivo). |
+| `results.py` | `arb update`: corre todas las estrategias y arma el JSON que sirve la web. |
+| `web/` | API FastAPI sin estado + dashboard estático (Chart.js incluido localmente). |
 | `doctor.py` | `arb doctor`: verificación de punta a punta. |
 | `backtest.py` / `risk.py` / `alerts.py` | Backtest de una moneda, chequeos de riesgo, Telegram. |
 

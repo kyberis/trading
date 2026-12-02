@@ -82,7 +82,15 @@ class Settings(BaseSettings):
 
     # --- Storage, web & alerts --------------------------------------------------
     db_path: Path = Path("data/arb.duckdb")
+    results_path: Path = Path("data/results.json")
     history_days: int = 730
+    # Local server: rerun `arb update` this often (0 = never). On Vercel a cron does it.
+    auto_update_minutes: int = 60
+    # If set, the server reads the results from this URL (e.g. Vercel Blob) instead of the file.
+    results_url: str = ""
+    # Protects POST /api/update and the Vercel cron (Authorization: Bearer <token>).
+    # Empty: only requests from localhost may trigger an update.
+    admin_token: str = ""
     live_poll_minutes: int = 5
     web_host: str = "127.0.0.1"
     web_port: int = 8000

@@ -1,0 +1,58 @@
+# Recalculates the results every hour and uploads them to Vercel Blob, where the deployed site
+# reads them (ARB_RESULTS_URL). Needs the repository secret BLOB_READ_WRITE_TOKEN.
+name: update-results
+
+on:
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: update-results
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install
+        run: pip install -e .
+
+      - name: Restore market data
+        uses: actions/cache/restore@v4
+        with:
+          path: data/arb.duckdb
+          key: arb-db-${{ github.run_id }}
+          restore-keys: arb-db-
+
+      - name: Collect new data and rerun every strategy
+        run: arb update
+
+      - name: Save market data
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: data/arb.duckdb
+          key: arb-db-${{ github.run_id }}
+
+      - name: Upload results to Vercel Blob
+        env:
+          BLOB_READ_WRITE_TOKEN: ${{ secrets.BLOB_READ_WRITE_TOKEN }}
+        run: |
+          npm install --no-save --silent @vercel/blob@0.27.3
+          node -e '
+            const { put } = require("@vercel/blob");
+            const fs = require("fs");
+            put("results.json", fs.readFileSync("data/results.json"), {
+              access: "public", addRandomSuffix: false, allowOverwrite: true,
+              contentType: "application/json", cacheControlMaxAge: 60,
+            }).then((b) => console.log("uploaded", b.url));
+          '

@@ -32,7 +32,7 @@ cp .env.example .env
 
 Todos los comandos se corren **desde la carpeta del repo** (ahí se leen `.env`, `data/` y `KILL`).
 
-## 2. Primer arranque en 5 pasos
+## 2. Primer arranque en 6 pasos
 
 | Paso | Comando | Qué esperar |
 |---|---|---|
@@ -40,7 +40,8 @@ Todos los comandos se corren **desde la carpeta del repo** (ahí se leen `.env`,
 | 2. Bajar historia | `arb collect` | ~3-4 min. Escribe ~48.000 filas en `data/arb.duckdb`. |
 | 3. Verificación completa | `arb doctor` | `Resultado: TODO EN ORDEN`. |
 | 4. Backtest | `arb backtest --strategy combined` | Métricas de 2 años (ver [README](../README.md)). |
-| 5. Dashboard | `arb web` → http://127.0.0.1:8000 | Replay histórico y luego modo **En vivo**. |
+| 5. Calcular resultados | `arb update` | ~1-3 min. Corre las 3 estrategias y escribe `data/results.json`. |
+| 6. Servidor web | `arb web` → http://127.0.0.1:8000 | Dashboard con el replay; se actualiza solo cada hora. |
 
 Sin internet: `arb backtest --synthetic` y `arb web --synthetic` usan mercados sintéticos.
 
@@ -184,6 +185,10 @@ Se configuran en `.env` (o como variables de entorno) con prefijo `ARB_`. Las li
 | `ARB_LIVE_POLL_MINUTES` | `5` | En vivo: cada cuánto consulta precios y datos nuevos. |
 | `ARB_WEB_HOST` | `127.0.0.1` | Host del dashboard (`0.0.0.0` para verlo desde otra máquina). |
 | `ARB_WEB_PORT` | `8000` | Puerto del dashboard. |
+| `ARB_RESULTS_PATH` | `data/results.json` | Archivo que sirve la web (lo escribe `arb update`). |
+| `ARB_AUTO_UPDATE_MINUTES` | `60` | `arb web` recalcula solo cuando los resultados tienen más de N minutos (`0` = nunca). |
+| `ARB_RESULTS_URL` | vacío | Si está definida, la web lee los resultados de esta URL (Vercel Blob) en vez del archivo. Ver [DEPLOY.md](DEPLOY.md). |
+| `ARB_ADMIN_TOKEN` | vacío | Token para `POST /api/update` desde otra máquina. Sin token, sólo se acepta desde localhost. En Vercel también sirve `CRON_SECRET`. |
 | `ARB_TELEGRAM_TOKEN` | vacío | Token del bot (opcional). |
 | `ARB_TELEGRAM_CHAT_ID` | vacío | Chat donde avisa. |
 
@@ -222,19 +227,35 @@ ARB_TREND_MAX_DRAWDOWN=0.25
 Las reglas de cada una están en el [README](../README.md#cómo-decide). Probá cambios primero con
 `arb backtest --strategy …` y después en el dashboard.
 
-## 6. Dashboard web
+## 6. Servidor web
+
+La web es un servidor **sin estado**: `arb update` calcula todas las estrategias y modelos sobre la
+historia completa y deja un JSON; el servidor lo sirve y el navegador hace el replay. Así funciona
+igual en tu máquina y en Vercel.
 
 ```bash
-arb web [--strategy combined] [--model ml] [--speed 20] [--start 2025-06-01] [--port 8000]
+arb update                 # baja datos nuevos + recalcula (1-3 min)
+arb web                    # http://127.0.0.1:8000, recalcula solo cada ARB_AUTO_UPDATE_MINUTES
+arb web --synthetic        # demo sin internet (mercados sintéticos)
+arb web --host 0.0.0.0     # visible desde otras máquinas de la red
 ```
 
-- **Controles:** pausa/reproducir, avanzar 8h, velocidad, **Hasta hoy** (salta al presente y pasa
-  a vivo), estrategia, modelo y fecha desde la que se permite operar. Cambiar la estrategia
-  reinicia la simulación.
-- **Lectura:** equity contra comprar y mantener, qué piensa el modelo por moneda, distancia a la
-  media (tendencia), APR predicho (carry), posiciones, P&L por moneda, mercado en vivo y todas
-  las transacciones con su motivo.
-- Para verlo desde el celular en la misma red: `ARB_WEB_HOST=0.0.0.0` y abrí `http://<ip>:8000`.
+| Endpoint | Qué devuelve |
+|---|---|
+| `GET /` | Dashboard. |
+| `GET /api/health` | Si está vivo, edad de los resultados, si hay una actualización en curso. |
+| `GET /api/results` | Todas las corridas (`estrategia/modelo`), paso a paso. |
+| `GET /api/live` | Precios, basis y funding actuales (cache de 60 s). |
+| `POST /api/update` | Recalcula. Pide `Authorization: Bearer <ARB_ADMIN_TOKEN>` (o localhost si no hay token). |
+| `GET /api/cron/update` | Lo mismo, pensado para Vercel Cron (`CRON_SECRET`). |
+
+- **Controles:** estrategia, modelo, reproducir/pausa, velocidad, avanzar/retroceder, **Hoy**
+  (salta al último dato) y la barra de fechas. Teclado: espacio y flechas.
+- **Lectura:** equity contra comprar y mantener, qué decide el modelo por moneda, distancia a la
+  media (tendencia), APR predicho (carry), posiciones, resultado por moneda, mercado ahora y
+  todas las transacciones con su motivo.
+- **Actualizar datos** (botón) llama a `POST /api/update` y recarga cuando termina.
+- Deploy en Vercel: ver [DEPLOY.md](DEPLOY.md).
 
 ## 7. Paper trading en vivo
 
@@ -305,6 +326,8 @@ Avisa cada operación en vivo (no las del replay histórico), riesgos y errores.
 | `src/arb/strategy.py`, `trend.py` | Reglas de carry y señales de tendencia. |
 | `src/arb/portfolio.py` | Motor: capital, posiciones, riesgo y P&L. |
 | `src/arb/sim.py` | Replay histórico + vivo. |
-| `src/arb/web/` | Dashboard. |
+| `src/arb/results.py` | `arb update`: precalcula lo que sirve la web. |
+| `src/arb/web/` | Servidor (API) y dashboard estático. |
+| `api/index.py`, `vercel.json` | Entrada para Vercel. |
 | `src/arb/doctor.py` | `arb doctor`. |
 | `tests/` | Tests unitarios. |
