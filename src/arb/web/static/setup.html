@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Crypto Strategy Lab · Nueva simulación</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap">
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<header class="top">
+  <div class="bar">
+    <div class="brand">
+      <span class="logo" aria-hidden="true">◧</span>
+      <div><h1>Crypto Strategy Lab</h1><div class="sub">Elegí estrategia, modo y parámetros</div></div>
+    </div>
+    <nav class="nav">
+      <a href="/" class="active">Nueva simulación</a>
+      <a href="/resultados">Resultados por estrategia</a>
+    </nav>
+  </div>
+</header>
+
+<main id="main" class="setup">
+  <div id="notice" class="notice" hidden></div>
+
+  <section class="panel">
+    <div class="phead"><h2>1. Estrategia</h2></div>
+    <div id="strategyCards" class="cards"></div>
+  </section>
+
+  <section class="panel">
+    <div class="phead"><h2>2. Modo</h2></div>
+    <div class="seg" id="mode" role="radiogroup" aria-label="Modo">
+      <button data-v="demo" role="radio" aria-checked="true">Demo</button>
+      <button data-v="real" role="radio" aria-checked="false" disabled
+              title="Todavía no implementado: ejecutar órdenes reales requiere su propio desarrollo.">Real (próximamente)</button>
+    </div>
+    <p class="muted small">Demo: todas las operaciones se simulan localmente (comisiones + slippage
+      incluidos). No se manda ninguna orden real a ningún exchange.</p>
+  </section>
+
+  <section class="panel">
+    <div class="phead"><h2>3. Parámetros</h2></div>
+    <div id="params" class="params"></div>
+  </section>
+
+  <section class="panel actions">
+    <button id="start" class="primary">Iniciar simulación</button>
+    <span class="muted small" id="startStatus"></span>
+  </section>
+</main>
+
+<script src="/static/setup.js"></script>
+</body>
+</html>

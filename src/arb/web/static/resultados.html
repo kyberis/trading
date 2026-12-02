@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Crypto Strategy Lab · Resultados</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap">
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<header class="top">
+  <div class="bar">
+    <div class="brand">
+      <span class="logo" aria-hidden="true">◧</span>
+      <div><h1>Crypto Strategy Lab</h1><div class="sub" id="sub">Cargando…</div></div>
+    </div>
+    <nav class="nav">
+      <a href="/">Nueva simulación</a>
+      <a href="/resultados" class="active">Resultados por estrategia</a>
+    </nav>
+    <button id="refresh" class="ghost">Actualizar datos</button>
+  </div>
+</header>
+
+<main id="main">
+  <div id="notice" class="notice" hidden></div>
+
+  <section class="panel">
+    <div class="phead"><h2>Comparación</h2><span class="muted">parámetros por defecto, mismo capital inicial, costos incluidos</span></div>
+    <div class="tw"><table id="compare"></table></div>
+  </section>
+
+  <section class="panel">
+    <div class="phead"><h2>Equity de cada estrategia</h2><span class="legend" id="eqLegend"></span></div>
+    <div class="chart tall"><canvas id="eqChart"></canvas></div>
+  </section>
+
+  <section class="panel">
+    <div class="phead"><h2>Mercado ahora</h2><span class="muted" id="liveAt"></span></div>
+    <div class="tw"><table id="live"></table></div>
+  </section>
+
+  <footer class="muted small">
+    Backtest con los parámetros por defecto de cada estrategia (los mismos datos de precio y
+    funding, compartidos entre todas). Para probar tus propios parámetros, iniciá una
+    <a href="/">simulación nueva</a>.
+  </footer>
+</main>
+
+<script src="/static/vendor/chart.umd.js"></script>
+<script src="/static/resultados.js"></script>
+</body>
+</html>

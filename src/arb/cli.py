@@ -187,6 +187,18 @@ def paper(
 
 
 @app.command()
+def strategies() -> None:
+    """List registered strategies and the parameters you can tune for each."""
+    from arb.strategies import all_strategies
+
+    for key, d in all_strategies().items():
+        typer.echo(f"\n{key} — {d.label}")
+        typer.echo(f"  {d.description}")
+        for p in d.params:
+            typer.echo(f"    {p.settings_field:<20} {p.label} (default {p.default!r})")
+
+
+@app.command()
 def doctor(offline: bool = typer.Option(False, help="Skip the checks that need internet")) -> None:
     """Check that everything works: config, engine, web, local data and live exchanges."""
     from arb.doctor import run

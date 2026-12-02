@@ -1,16 +1,24 @@
-"""Web server: static dashboard + a stateless JSON API.
+"""Web server: setup wizard + custom runs + a comparison dashboard.
 
-Runs the same way locally (`arb web`) and on Vercel (`api/index.py`):
+Runs the same way locally (`arb web`) and on Vercel (`api/index.py`), with one exception
+noted below:
 
-  GET  /                 dashboard (static; replays the results in the browser)
-  GET  /api/health       is it up, how fresh are the results
-  GET  /api/results      every strategy replayed over the full history (built by `arb update`)
-  GET  /api/live         current prices and funding (cached for a minute)
-  POST /api/update       rerun `arb update` (needs the admin token, or localhost if none set)
-  GET  /api/cron/update  same, for Vercel Cron (Authorization: Bearer <CRON_SECRET>)
+  GET  /                   setup wizard: strategy, demo/real mode, parameters
+  GET  /run/{id}            one custom run's replay (local only, see below)
+  GET  /resultados          every registered strategy, default params, side by side
+  GET  /api/strategies      registry catalog the wizard renders forms from
+  POST /api/runs             create a custom run (501 if mode='real' or on Vercel)
+  GET  /api/runs/{id}        poll/fetch a custom run (202 while computing)
+  GET  /api/health          is it up, how fresh are the /resultados results
+  GET  /api/results         every strategy/model replayed over the full history (`arb update`)
+  GET  /api/live            current prices and funding (cached for a minute)
+  POST /api/update          rerun `arb update` (needs the admin token, or localhost)
+  GET  /api/cron/update     same, for Vercel Cron (Authorization: Bearer <CRON_SECRET>)
 
-The server keeps no simulation state: everything it serves comes from the results file, so
-any number of instances (or serverless invocations) answer the same thing.
+Custom runs (`/`, `/run/{id}`) live in this process's memory (`arb.runs.RunStore`): they
+need a server that stays up between requests, so on Vercel (no persistent memory across
+invocations) they are refused and the wizard points at `/resultados` instead, which stays
+fully stateless like before.
 """
 
 from __future__ import annotations
@@ -27,8 +35,12 @@ from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
 
+from arb.broker import UnsupportedModeError
 from arb.config import Settings, get_settings
+from arb.runs import RunStore
+from arb.strategies import all_strategies
 
 log = logging.getLogger(__name__)
 STATIC = Path(__file__).parent / "static"
@@ -45,6 +57,13 @@ class _State:
         self.live_at = 0.0
         self.updating = False
         self.last_update: dict | None = None
+
+
+class RunRequest(BaseModel):
+    strategy: str
+    mode: str = "demo"
+    model: str = "ml"
+    params: dict = {}
 
 
 def create_app(settings: Settings | None = None, auto_update: bool | None = None,
@@ -98,13 +117,53 @@ def create_app(settings: Settings | None = None, auto_update: bool | None = None
             threading.Thread(target=scheduler, daemon=True, name="updater").start()
         yield
 
+    run_store = RunStore()
+
     app = FastAPI(title="Crypto Strategy Lab", lifespan=lifespan)
     app.add_middleware(GZipMiddleware, minimum_size=1024)
     app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
     @app.get("/", include_in_schema=False)
     def index() -> FileResponse:
-        return FileResponse(STATIC / "index.html", headers={"Cache-Control": "no-cache"})
+        """Setup wizard: pick a strategy, demo/real mode and parameters, then start a run."""
+        return FileResponse(STATIC / "setup.html", headers={"Cache-Control": "no-cache"})
+
+    @app.get("/run/{run_id}", include_in_schema=False)
+    def run_page(run_id: str) -> FileResponse:
+        return FileResponse(STATIC / "run.html", headers={"Cache-Control": "no-cache"})
+
+    @app.get("/resultados", include_in_schema=False)
+    def resultados_page() -> FileResponse:
+        return FileResponse(STATIC / "resultados.html", headers={"Cache-Control": "no-cache"})
+
+    @app.get("/api/strategies")
+    def strategies() -> dict:
+        return {"strategies": [d.to_dict() for d in all_strategies().values()]}
+
+    @app.post("/api/runs")
+    def create_run(body: RunRequest) -> dict:
+        if ON_VERCEL:
+            raise HTTPException(501, "Las simulaciones interactivas necesitan un servidor "
+                                     "persistente: correlo localmente con `arb web`.")
+        try:
+            run = run_store.create(s, body.strategy, body.mode, body.model, body.params,
+                                   source=source)
+        except UnsupportedModeError as e:
+            raise HTTPException(501, str(e)) from e
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from e
+        return {"run_id": run.id}
+
+    @app.get("/api/runs/{run_id}")
+    def get_run(run_id: str) -> JSONResponse:
+        run = run_store.get(run_id)
+        if run is None:
+            raise HTTPException(404, "Esta simulación no existe o expiró. Iniciá una nueva.")
+        if run.status == "error":
+            raise HTTPException(502, run.error or "La simulación falló.")
+        if run.status == "pending":
+            return JSONResponse({"status": "pending"}, status_code=202)
+        return JSONResponse(run.result, headers={"Cache-Control": "no-cache"})
 
     @app.get("/api/health")
     def health() -> dict:

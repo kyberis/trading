@@ -1,5 +1,5 @@
-/* Crypto Strategy Lab — replays precomputed results (/api/results) in the browser.
-   The server is stateless, so this page works the same locally and on Vercel. */
+/* Crypto Strategy Lab — replays one custom, parametrized run (/api/runs/<id>) in the browser.
+   Strategy and parameters are fixed for this run (chosen on the setup wizard at /). */
 "use strict";
 
 const $ = (id) => document.getElementById(id);
@@ -8,8 +8,8 @@ const COIN_VAR = { BTC: "--btc", ETH: "--eth", SOL: "--sol" };
 const coinColor = (c, i) => css(COIN_VAR[c] || ["--btc", "--eth", "--sol"][i % 3]);
 const STRAT_LABEL = { carry: "Carry", trend: "Tendencia", combined: "Combinada" };
 
-const S = { data: null, runKey: null, cur: 0, playing: false, speed: 12, timer: null,
-            charts: {}, pending: false, live: null };
+const RUN_ID = location.pathname.split("/").pop();
+const S = { data: null, cur: 0, playing: false, speed: 12, timer: null, charts: {}, pending: false, live: null };
 
 // ---------- formatting ----------
 const usd = (v, d = 2) => v == null ? "—" : (v < 0 ? "−" : "") + "$" + Math.abs(v).toLocaleString("es-AR", { minimumFractionDigits: d, maximumFractionDigits: d });
@@ -35,55 +35,31 @@ function notice(html) {
   n.innerHTML = html || "";
 }
 
-async function loadResults(keepCursor = false) {
+async function loadRun() {
   try {
-    const d = await getJSON("/api/results");
-    const prevLen = S.data ? S.data.ts.length : 0;
+    const r = await fetch(`/api/runs/${RUN_ID}`);
+    if (r.status === 202) return false;  // still computing
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw Object.assign(new Error(d.detail || d.error || r.statusText), { status: r.status });
     S.data = d;
-    notice(d.synthetic ? "<b>Modo demo:</b> mercados sintéticos generados al azar, no son precios reales." : "");
-    setupRuns();
     $("cursor").max = d.ts.length - 1;
-    if (!keepCursor || S.cur >= prevLen - 1) S.cur = keepCursor ? d.ts.length - 1 : 0;
+    S.cur = d.ts.length - 1;
+    $("trendPanel").hidden = d.strategy === "carry";
+    $("aprPanel").hidden = d.strategy === "trend";
     buildCharts();
     render();
-    renderLive(d.live);
-    $("sub").textContent = `${d.coins.join(" · ")} · datos hasta ${when(d.data_until)} UTC · calculado ${when(d.generated_at)}`;
+    $("sub").textContent = `${STRAT_LABEL[d.strategy] || d.strategy} · modo ${d.mode} · ` +
+      `${d.coins.join(" · ")} · hasta ${when(d.ts[d.ts.length - 1])} UTC`;
     return true;
   } catch (e) {
-    $("sub").textContent = "Sin resultados todavía";
-    notice(esc(e.message) + (e.body && e.body.updating ? " Se recarga sola cuando termine." : ""));
+    if (e.status === 404 || e.status === 502) {
+      notice(`${esc(e.message)} <a href="/">Nueva simulación →</a>`);
+      return "gone";
+    }
+    $("sub").textContent = "Sin resultados";
+    notice(esc(e.message));
     return false;
   }
-}
-
-function setupRuns() {
-  const runs = Object.keys(S.data.runs);
-  const strategies = [...new Set(runs.map((k) => k.split("/")[0]))];
-  document.querySelectorAll("#strategy button").forEach((b) => { b.hidden = !strategies.includes(b.dataset.v); });
-  if (!S.runKey || !S.data.runs[S.runKey]) {
-    const pref = ["combined/ml", "combined/naive", "trend/ml", runs[0]].find((k) => S.data.runs[k]);
-    S.runKey = pref;
-  }
-  syncControls();
-}
-
-function syncControls() {
-  const [st, model] = S.runKey.split("/");
-  document.querySelectorAll("#strategy button").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.v === st)));
-  const sel = $("model");
-  [...sel.options].forEach((o) => { o.disabled = !S.data.runs[`${st}/${o.value}`]; });
-  sel.value = S.data.runs[`${st}/${model}`] ? model : [...sel.options].find((o) => !o.disabled).value;
-  sel.disabled = st === "trend";
-  $("trendPanel").hidden = st === "carry";
-  $("aprPanel").hidden = st === "trend";
-}
-
-function chooseRun(strategy, model) {
-  const runs = S.data.runs;
-  S.runKey = runs[`${strategy}/${model}`] ? `${strategy}/${model}` : Object.keys(runs).find((k) => k.startsWith(strategy + "/"));
-  syncControls();
-  buildCharts();
-  render();
 }
 
 // ---------- derived series ----------
@@ -113,13 +89,13 @@ const xy = (arr) => arr.map((y, x) => ({ x, y }));
 function buildCharts() {
   Object.values(S.charts).forEach((c) => c.destroy());
   S.charts = {};
-  const d = S.data, run = d.runs[S.runKey];
+  const d = S.data, run = d.run;
   const eqOpts = baseOpts((v) => usd(v, 0));
   S.charts.eq = new Chart($("eqChart"), { type: "line", options: eqOpts, data: { datasets: [
     { label: "Estrategia", full: xy(run.series.equity), borderColor: css("--accent"), borderWidth: 2.2, data: [] },
-    { label: "Buy & hold (1/3 cada una)", full: xy(buyHold()), borderColor: css("--bh"), borderDash: [5, 4], data: [] },
+    { label: "Buy & hold", full: xy(buyHold()), borderColor: css("--bh"), borderDash: [5, 4], data: [] },
   ] } });
-  $("eqLegend").innerHTML = `<span><i style="background:${css("--accent")}"></i>${STRAT_LABEL[S.runKey.split("/")[0]]}</span><span><i style="background:${css("--bh")}"></i>Buy &amp; hold</span>`;
+  $("eqLegend").innerHTML = `<span><i style="background:${css("--accent")}"></i>${STRAT_LABEL[d.strategy] || d.strategy}</span><span><i style="background:${css("--bh")}"></i>Buy &amp; hold</span>`;
 
   const coinsDs = (key, scale = 1) => d.coins.map((c, i) => ({ label: c, borderColor: coinColor(c, i), data: [],
     full: run.coins[c][key].map((v, x) => ({ x, y: v == null ? null : v * scale })) }));
@@ -161,12 +137,12 @@ function renderKpis(run, i) {
   const bh = buyHold()[i] / cap - 1;
   const closed = run.trades.filter((t) => t.i <= i && t.a === "close");
   const wins = closed.filter((t) => t.pnl > 0).length;
-  const st = S.runKey.split("/")[0];
+  const st = d.strategy;
   $("kpis").innerHTML = [
     kpi("Equity", usd(eq), `capital inicial ${usd(cap, 0)}`, "", true),
     kpi("Resultado", pct(ret, 2), sgnUsd(eq - cap), cls(ret)),
-    kpi("Buy & hold", pct(bh, 1), "mismas 3 monedas", cls(bh)),
-    kpi("Peor caída", pct(dd, 1), `corte en ${pctU(d.settings.max_drawdown[st], 0)}`, dd < 0 ? "neg" : ""),
+    kpi("Buy & hold", pct(bh, 1), "mismas monedas", cls(bh)),
+    kpi("Peor caída", pct(dd, 1), `corte en ${pctU(d.settings.max_drawdown, 0)}`, dd < 0 ? "neg" : ""),
     st !== "trend" ? kpi("Funding cobrado", sgnUsd(se.funding[i]), `basis ${sgnUsd(se.basis[i])}`, cls(se.funding[i])) : "",
     st !== "carry" ? kpi("P&L tendencia", sgnUsd(se.trend[i]), "abiertas + cerradas", cls(se.trend[i])) : "",
     kpi("Costos", usd(se.costs[i]), "comisiones + slippage"),
@@ -196,7 +172,7 @@ function carryWhy(c, k) {
 }
 
 function renderThinking(run, i) {
-  const d = S.data, st = S.runKey.split("/")[0];
+  const d = S.data, st = d.strategy;
   $("thinkingAt").textContent = when(d.ts[i]);
   $("thinking").innerHTML = d.coins.map((coin, j) => {
     const c = run.coins[coin];
@@ -249,9 +225,8 @@ function renderTrades(run, i) {
 }
 
 function renderLive(live) {
-  const d = S.data;
   if (!live || !live.coins || !Object.keys(live.coins).length) {
-    $("live").innerHTML = `<tbody><tr><td class="empty">${d && d.synthetic ? "Modo demo: sin mercado en vivo." : "Sin datos en vivo."}</td></tr></tbody>`;
+    $("live").innerHTML = `<tbody><tr><td class="empty">Sin datos en vivo.</td></tr></tbody>`;
     $("liveAt").textContent = "";
   } else {
     const rows = Object.entries(live.coins).map(([c, v], j) => v.error
@@ -260,12 +235,13 @@ function renderLive(live) {
     $("live").innerHTML = `<thead><tr><th class="l">Moneda</th><th>Spot</th><th>Perp</th><th>Basis</th><th>Funding anual</th></tr></thead><tbody>${rows.join("")}</tbody>`;
     $("liveAt").textContent = live.at ? `al ${when(live.at)} UTC` : "";
   }
-  if (d) $("dataInfo").textContent = `Spot: ${d.settings.spot_exchange} · Perp: ${d.settings.perp_exchange} · ${d.ts.length} pasos de ${d.settings.bucket_hours}h · comisiones ${pctU(d.settings.fee_spot, 2)} / ${pctU(d.settings.fee_perp, 3)} + slippage ${pctU(d.settings.slippage, 2)}`;
+  const d = S.data;
+  if (d) $("dataInfo").textContent = `${d.ts.length} pasos de ${d.settings.bucket_hours}h · comisiones ${pctU(d.settings.fee_spot, 2)} / ${pctU(d.settings.fee_perp, 3)} + slippage ${pctU(d.settings.slippage, 2)}`;
 }
 
 async function refreshLive() {
-  if (!S.data || S.data.synthetic) return;
-  try { S.live = await getJSON("/api/live"); renderLive(S.live); } catch { /* keep the snapshot from results */ }
+  if (!S.data) return;
+  try { S.live = await getJSON("/api/live"); renderLive(S.live); } catch { /* keep the last snapshot */ }
 }
 
 // ---------- render loop ----------
@@ -274,7 +250,7 @@ function render() {
   S.pending = true;
   requestAnimationFrame(() => {
     S.pending = false;
-    const run = S.data.runs[S.runKey], i = S.cur;
+    const run = S.data.run, i = S.cur;
     $("cursor").value = i;
     $("clock").textContent = `${when(S.data.ts[i])} UTC · ${i + 1}/${S.data.ts.length}`;
     renderKpis(run, i);
@@ -316,34 +292,6 @@ function pause() {
   $("play").setAttribute("aria-label", "Reproducir");
 }
 
-// ---------- updating ----------
-async function triggerUpdate() {
-  const btn = $("refresh");
-  btn.disabled = true;
-  btn.textContent = "Actualizando…";
-  try {
-    const r = await getJSON("/api/update", { method: "POST" });
-    if (r.started) await waitForUpdate();
-    await loadResults(true);
-  } catch (e) {
-    notice(`No se pudo actualizar: ${esc(e.message)}`);
-  } finally {
-    btn.disabled = false;
-    btn.textContent = "Actualizar datos";
-  }
-}
-
-async function waitForUpdate() {
-  for (;;) {
-    await new Promise((r) => setTimeout(r, 3000));
-    const h = await getJSON("/api/health").catch(() => null);
-    if (h && !h.updating) {
-      if (h.last_update && !h.last_update.ok) throw new Error(h.last_update.error);
-      return;
-    }
-  }
-}
-
 // ---------- wiring ----------
 $("play").onclick = () => (S.playing ? pause() : play());
 $("back").onclick = () => { pause(); setCursor(S.cur - Math.max(1, Math.round(S.speed / 2))); };
@@ -351,9 +299,6 @@ $("fwd").onclick = () => { pause(); setCursor(S.cur + Math.max(1, Math.round(S.s
 $("end").onclick = () => { pause(); setCursor(S.data.ts.length - 1); };
 $("speed").onchange = (e) => { S.speed = Number(e.target.value); };
 $("cursor").oninput = (e) => { pause(); setCursor(Number(e.target.value)); };
-$("model").onchange = (e) => chooseRun(S.runKey.split("/")[0], e.target.value);
-document.querySelectorAll("#strategy button").forEach((b) => { b.onclick = () => chooseRun(b.dataset.v, $("model").value); });
-$("refresh").onclick = triggerUpdate;
 document.addEventListener("keydown", (e) => {
   if (e.target.closest("input, select, textarea") || !S.data) return;
   if (e.key === " ") { e.preventDefault(); S.playing ? pause() : play(); }
@@ -363,16 +308,13 @@ document.addEventListener("keydown", (e) => {
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { if (S.data) { buildCharts(); render(); } });
 
 (async function boot() {
-  let ok = await loadResults();
-  if (ok) { S.cur = S.data.ts.length - 1; render(); }
-  while (!ok) {  // the first update may still be running on the server
-    await new Promise((r) => setTimeout(r, 5000));
-    ok = await loadResults();
+  let ok = await loadRun();
+  if (ok === "gone") return;
+  while (!ok) {
+    await new Promise((r) => setTimeout(r, 3000));
+    ok = await loadRun();
+    if (ok === "gone") return;
   }
   refreshLive();
   setInterval(refreshLive, 60_000);
-  setInterval(async () => {  // pick up scheduled updates without reloading the page
-    const h = await getJSON("/api/health").catch(() => null);
-    if (h && h.results_age_minutes != null && S.data && h.results_age_minutes < 2 && !S.playing) loadResults(true);
-  }, 120_000);
 })();

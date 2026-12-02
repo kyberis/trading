@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Crypto Strategy Lab</title>
+<title>Crypto Strategy Lab · Simulación</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap">
 <link rel="stylesheet" href="/static/app.css">
@@ -15,18 +15,14 @@
       <span class="logo" aria-hidden="true">◧</span>
       <div>
         <h1>Crypto Strategy Lab</h1>
-        <div class="sub" id="sub">Cargando resultados…</div>
+        <div class="sub" id="sub">Cargando…</div>
       </div>
     </div>
+    <nav class="nav">
+      <a href="/">Nueva simulación</a>
+      <a href="/resultados">Resultados por estrategia</a>
+    </nav>
     <div class="controls" role="group" aria-label="Controles de la simulación">
-      <div class="seg" id="strategy" role="radiogroup" aria-label="Estrategia">
-        <button data-v="carry" role="radio">Carry</button>
-        <button data-v="trend" role="radio">Tendencia</button>
-        <button data-v="combined" role="radio">Combinada</button>
-      </div>
-      <label class="ctl">Modelo
-        <select id="model"><option value="ml">ML</option><option value="naive">Naive</option></select>
-      </label>
       <div class="transport">
         <button id="back" title="Retroceder" aria-label="Retroceder">◀</button>
         <button id="play" class="primary" aria-label="Reproducir">▶ Reproducir</button>
@@ -82,11 +78,7 @@
   </section>
 
   <section class="panel">
-    <div class="phead">
-      <h2>Mercado ahora</h2>
-      <span class="muted" id="liveAt"></span>
-      <button id="refresh" class="ghost">Actualizar datos</button>
-    </div>
+    <div class="phead"><h2>Mercado ahora</h2><span class="muted" id="liveAt"></span></div>
     <div class="tw"><table id="live"></table></div>
     <p class="muted small" id="dataInfo"></p>
   </section>
@@ -97,7 +89,7 @@
   </section>
 
   <footer class="muted small">
-    Paper trading: no se envía ninguna orden real. Costos incluidos (comisiones taker de cada pata + slippage).
+    Modo demo: no se envía ninguna orden real. Costos incluidos (comisiones taker de cada pata + slippage).
     Cada decisión usa solo la información disponible en ese momento.
   </footer>
 </main>

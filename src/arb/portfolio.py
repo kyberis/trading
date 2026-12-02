@@ -27,9 +27,12 @@ import pandas as pd
 
 from arb.config import Settings
 from arb.risk import liquidation_usage
+from arb.strategies import all_strategies
 from arb.strategy import Action, FundingCarryStrategy
 
-STRATEGIES = ("carry", "trend", "combined")
+# Sourced from the strategy registry (arb.strategies) so adding a new strategy there is
+# enough to make the engine, the CLI and the web app accept it.
+STRATEGIES = tuple(all_strategies())
 
 
 @dataclass

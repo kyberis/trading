@@ -29,7 +29,7 @@ from pathlib import Path
 import pandas as pd
 
 from arb.config import Settings
-from arb.portfolio import STRATEGIES
+from arb.strategies import all_strategies
 
 log = logging.getLogger(__name__)
 
@@ -49,9 +49,10 @@ def run_key(strategy: str, model: str) -> str:
 
 
 def build_results(settings: Settings, datasets: dict[str, pd.DataFrame] | None = None,
-                  strategies=STRATEGIES, models=MODELS, live: dict | None = None) -> dict:
+                  strategies=None, models=MODELS, live: dict | None = None) -> dict:
     from arb.sim import Simulation, load_datasets
 
+    strategies = tuple(strategies) if strategies is not None else tuple(all_strategies())
     data = datasets if datasets is not None else load_datasets(settings, "exchange")
     empty = [c for c, df in data.items() if df.empty]
     if empty:

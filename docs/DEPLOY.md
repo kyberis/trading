@@ -58,3 +58,6 @@ Verificación: `https://<tu-proyecto>.vercel.app/api/health` debe responder
   completo (local o un servidor propio). En Vercel devuelven error; usá la Action.
 - Configuración de estrategias (`ARB_ENTRY_APR`, `ARB_CAPITAL_USD`, etc.): agregalas como
   variables del workflow (`env:` en el paso *Collect*) para que se apliquen al cálculo.
+- Las simulaciones a medida (`/` y `/run/<id>`) necesitan un proceso que viva entre pedidos para
+  guardar el resultado en memoria; una función de Vercel no lo tiene. Ahí el asistente de `/`
+  muestra el aviso y manda directo a `/resultados` (que sí funciona, siempre).

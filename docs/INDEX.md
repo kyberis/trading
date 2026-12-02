@@ -229,33 +229,58 @@ Las reglas de cada una están en el [README](../README.md#cómo-decide). Probá 
 
 ## 6. Servidor web
 
-La web es un servidor **sin estado**: `arb update` calcula todas las estrategias y modelos sobre la
-historia completa y deja un JSON; el servidor lo sirve y el navegador hace el replay. Así funciona
-igual en tu máquina y en Vercel.
+La web tiene tres páginas:
+
+| Página | Qué es |
+|---|---|
+| `/` | **Asistente de arranque**: elegís estrategia (de la [tabla de registro](#5-elegir-estrategia)), modo (`demo`, el único implementado — ver abajo) y parámetros, y arranca una simulación nueva. |
+| `/run/<id>` | **Una simulación**: el replay de esa corrida puntual (equity, qué decide el modelo, posiciones, transacciones), con reproducir/pausa/velocidad igual que antes. |
+| `/resultados` | **Comparación**: las 3 estrategias con sus parámetros por defecto, backtesteadas sobre la misma historia (la que ya bajó `arb collect`), para ver de un vistazo cuál anduvo mejor. |
 
 ```bash
-arb update                 # baja datos nuevos + recalcula (1-3 min)
-arb web                    # http://127.0.0.1:8000, recalcula solo cada ARB_AUTO_UPDATE_MINUTES
+arb web                    # http://127.0.0.1:8000
 arb web --synthetic        # demo sin internet (mercados sintéticos)
 arb web --host 0.0.0.0     # visible desde otras máquinas de la red
+arb update                 # recalcula /resultados (baja datos nuevos + corre las 3 estrategias)
 ```
+
+Las simulaciones de `/run/<id>` se calculan una vez (en memoria, hasta 2h o 20 corridas) y
+**solo funcionan corriendo `arb web` localmente** — en Vercel no hay memoria persistente entre
+invocaciones, así que ahí el asistente te manda directo a `/resultados`.
+
+**Modo demo vs. real:** demo simula cada operación localmente (comisiones + slippage de tu
+`.env`, sin mandar ninguna orden). El modo real (ejecutar órdenes de verdad) todavía no está
+implementado — `arb.broker.assert_supported` lo rechaza explícitamente porque arriesga capital
+real y necesita su propio desarrollo (manejo de API keys, reintentos, reconciliación). Elegirlo
+devuelve `501` tanto desde la web como desde la API.
 
 | Endpoint | Qué devuelve |
 |---|---|
-| `GET /` | Dashboard. |
-| `GET /api/health` | Si está vivo, edad de los resultados, si hay una actualización en curso. |
-| `GET /api/results` | Todas las corridas (`estrategia/modelo`), paso a paso. |
+| `GET /api/strategies` | Catálogo de estrategias registradas y sus parámetros (lo consume `/`). |
+| `POST /api/runs` | Crea una simulación con esos parámetros (`501` si `mode=real` o en Vercel). |
+| `GET /api/runs/<id>` | Estado de esa simulación: `202` mientras calcula, el JSON completo cuando termina, `404` si expiró. |
+| `GET /api/health` | Si está vivo, edad de los resultados de `/resultados`, si hay una actualización en curso. |
+| `GET /api/results` | `/resultados`: todas las corridas por defecto (`estrategia/modelo`), paso a paso. |
 | `GET /api/live` | Precios, basis y funding actuales (cache de 60 s). |
-| `POST /api/update` | Recalcula. Pide `Authorization: Bearer <ARB_ADMIN_TOKEN>` (o localhost si no hay token). |
+| `POST /api/update` | Recalcula `/resultados`. Pide `Authorization: Bearer <ARB_ADMIN_TOKEN>` (o localhost si no hay token). |
 | `GET /api/cron/update` | Lo mismo, pensado para Vercel Cron (`CRON_SECRET`). |
 
-- **Controles:** estrategia, modelo, reproducir/pausa, velocidad, avanzar/retroceder, **Hoy**
-  (salta al último dato) y la barra de fechas. Teclado: espacio y flechas.
+- **Controles de `/run/<id>`:** reproducir/pausa, velocidad, avanzar/retroceder, **Hoy** (salta al
+  último dato) y la barra de fechas. Teclado: espacio y flechas.
 - **Lectura:** equity contra comprar y mantener, qué decide el modelo por moneda, distancia a la
   media (tendencia), APR predicho (carry), posiciones, resultado por moneda, mercado ahora y
   todas las transacciones con su motivo.
-- **Actualizar datos** (botón) llama a `POST /api/update` y recarga cuando termina.
+- **Actualizar datos** (botón en `/resultados`) llama a `POST /api/update` y recarga cuando termina.
 - Deploy en Vercel: ver [DEPLOY.md](DEPLOY.md).
+
+### Agregar una estrategia nueva
+
+Las estrategias se registran en `src/arb/strategies/` (ver `base.py`): un módulo define un
+`StrategyDef` con label, descripción y los parámetros tuneables, y lo registra con
+`register()`. Importalo desde `src/arb/strategies/__init__.py` y aparece solo en el asistente,
+en `/resultados` y en `arb strategies` — no hay que tocar la web ni el CLI. Los datos de precio y
+funding (`arb.storage.Store`) son compartidos: todas las estrategias leen el mismo historial por
+moneda, así que agregar una no duplica la descarga de datos.
 
 ## 7. Paper trading en vivo
 
@@ -324,9 +349,12 @@ Avisa cada operación en vivo (no las del replay histórico), riesgos y errores.
 | `src/arb/exchange.py`, `collector.py`, `storage.py` | Datos: exchanges, descarga y DuckDB. |
 | `src/arb/features.py`, `model.py`, `predictor.py` | Predicción del funding (ML y naive). |
 | `src/arb/strategy.py`, `trend.py` | Reglas de carry y señales de tendencia. |
+| `src/arb/strategies/` | Registro de estrategias (metadata + parámetros para la web). |
+| `src/arb/broker.py` | Modo demo/real: hoy solo demo está implementado. |
+| `src/arb/runs.py` | Simulaciones a medida que arranca el asistente (`/run/<id>`). |
 | `src/arb/portfolio.py` | Motor: capital, posiciones, riesgo y P&L. |
 | `src/arb/sim.py` | Replay histórico + vivo. |
-| `src/arb/results.py` | `arb update`: precalcula lo que sirve la web. |
+| `src/arb/results.py` | `arb update`: precalcula lo que sirve `/resultados`. |
 | `src/arb/web/` | Servidor (API) y dashboard estático. |
 | `api/index.py`, `vercel.json` | Entrada para Vercel. |
 | `src/arb/doctor.py` | `arb doctor`. |

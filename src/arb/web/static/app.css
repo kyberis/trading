@@ -108,4 +108,23 @@ td .sub2 { display: block; font-size: 11px; color: var(--muted); }
 .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--c); margin-right: 6px; }
 footer { padding: 4px 2px; }
 
+.nav { display: flex; gap: 2px; }
+.nav a { color: var(--muted); text-decoration: none; font-size: 13px; font-weight: 500; padding: 5px 10px; border-radius: 6px; }
+.nav a:hover { color: var(--ink); }
+.nav a.active { color: var(--accent-ink); background: var(--accent); }
+
+main.setup { max-width: 880px; }
+.cards { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
+.card { display: flex; gap: 10px; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; cursor: pointer; }
+.card input { margin-top: 3px; accent-color: var(--accent); }
+.card.chosen { border-color: var(--accent); }
+.card .ct b { font: 600 14px var(--f-display); }
+.card .ct p { margin: 4px 0 0; }
+
+.params { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
+.pf { display: grid; gap: 3px; font-size: 13px; color: var(--muted); }
+.pf input, .pf select { font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; }
+
+.actions { display: flex; align-items: center; gap: 12px; }
+
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
