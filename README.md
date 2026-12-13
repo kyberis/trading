@@ -133,3 +133,15 @@ mano mientras se está actualizando (DuckDB bloquea el archivo).
 - **Funding negativo:** el short pasa a pagar; `EXIT_APR` lo mitiga, no lo evita.
 - **Precios de 8h:** el replay marca a cierre de bucket; los movimientos intrabucket no se ven.
 - **Impuestos:** guardá las transacciones para la declaración.
+
+## Donaciones
+
+Este proyecto es **gratuito**: sin planes de pago, sin suscripciones y sin funciones bloqueadas. La única forma de apoyarlo es con una donación voluntaria. Si te resulta útil, puedes donar en cripto:
+
+| Red | Dirección |
+|---|---|
+| Bitcoin (BTC) | `bc1qxgn962xn2lmpuj7fva3p2xch076xceg3zkeaqg` |
+| Ethereum (ETH) | `0xb3992DC41E971311C504800c648b6ECF20C2aD8A` |
+| Solana (SOL) | `4xwvG5AGm1EESzfjMLPbgA5cdPrvi6KgWZX7p2Rp65Nu` |
+
+Envía cada moneda solo por su propia red y revisa bien la dirección antes de enviar. Las donaciones son voluntarias y no desbloquean nada; ayudan a mantener el software.
